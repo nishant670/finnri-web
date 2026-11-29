@@ -1,64 +1,13 @@
 import type { NextConfig } from "next";
+import { buildContentSecurityPolicy } from "./app/lib/csp";
 
-function apiOrigin() {
-    try {
-        return new URL(process.env.NEXT_PUBLIC_API_URL || "http://localhost:8080").origin;
-    } catch {
-        throw new Error("NEXT_PUBLIC_API_URL must be an absolute URL");
-    }
-}
-
-function optionalSentryOrigin() {
-    const dsn = process.env.NEXT_PUBLIC_SENTRY_DSN?.trim();
-    if (!dsn) return "";
-    try {
-        return new URL(dsn).origin;
-    } catch {
-        throw new Error("NEXT_PUBLIC_SENTRY_DSN must be an absolute URL");
-    }
-}
-
-function optionalAnalyticsOrigins() {
-    const scriptURL = process.env.NEXT_PUBLIC_PLAUSIBLE_SCRIPT_URL?.trim();
-    if (!scriptURL) return { script: "", connect: "" };
-    try {
-        return { script: new URL(scriptURL).origin, connect: "https://plausible.io" };
-    } catch {
-        throw new Error("NEXT_PUBLIC_PLAUSIBLE_SCRIPT_URL must be an absolute URL");
-    }
-}
-
-const analyticsOrigins = optionalAnalyticsOrigins();
-
-const contentSecurityPolicy = [
-    "default-src 'self'",
-    "base-uri 'self'",
-    "form-action 'self'",
-    "frame-ancestors 'none'",
-    "object-src 'none'",
-    // checkout.razorpay.com serves checkout.js, which then loads its risk-detection
-    // bundle from cdn.razorpay.com. Blocking that second script does not raise a
-    // visible error on the pay page — it degrades the fraud signal Razorpay scores
-    // the transaction with, so the failure arrives later as a decline.
-    // `next dev` evaluates its modules and React Refresh runtime as strings, so
-    // without 'unsafe-eval' the dev server renders a page whose script never
-    // runs. Development only — a production build needs no eval.
-    `script-src 'self' 'unsafe-inline'${process.env.NODE_ENV === "production" ? "" : " 'unsafe-eval'"} ${analyticsOrigins.script} https://accounts.google.com https://checkout.razorpay.com https://cdn.razorpay.com`,
-    "style-src 'self' 'unsafe-inline' https://accounts.google.com https://*.razorpay.com",
-    // Razorpay renders bank, card-network and UPI-app artwork from its CDN, and
-    // the checkout sheet draws part of itself in this document rather than only
-    // inside its iframe.
-    "img-src 'self' data: blob: https://*.googleusercontent.com https://*.gstatic.com https://*.razorpay.com",
-    "font-src 'self' data: https://*.razorpay.com",
-    `connect-src 'self' ${apiOrigin()} ${optionalSentryOrigin()} ${analyticsOrigins.connect} https://accounts.google.com https://*.razorpay.com`,
-    "frame-src https://accounts.google.com https://*.razorpay.com",
-    "media-src 'self' blob:",
-    "worker-src 'self' blob:",
-    ...(process.env.NODE_ENV === "production" ? ["upgrade-insecure-requests"] : []),
-].join("; ");
+// The Content-Security-Policy is no longer a static header: it carries a
+// fresh nonce per request, so proxy.ts sets it (policy in app/lib/csp.ts).
+// Building it once here keeps a malformed NEXT_PUBLIC_* URL a build failure
+// rather than a 500 on every page.
+buildContentSecurityPolicy("AAAAAAAAAAAAAAAAAAAAAA==", process.env);
 
 const securityHeaders = [
-    { key: "Content-Security-Policy", value: contentSecurityPolicy },
     { key: "Strict-Transport-Security", value: "max-age=63072000; includeSubDomains; preload" },
     { key: "X-Content-Type-Options", value: "nosniff" },
     { key: "X-Frame-Options", value: "DENY" },

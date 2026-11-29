@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { headers } from "next/headers";
 import { Bricolage_Grotesque, Inter } from "next/font/google";
 import "./globals.css";
 import { SITE_URL } from "./lib/site";
@@ -31,17 +32,20 @@ const themeScript = `(function(){try{var t=localStorage.getItem('finnri_theme')|
 const plausibleScriptURL = process.env.NEXT_PUBLIC_PLAUSIBLE_SCRIPT_URL?.trim() ?? "";
 const plausibleInitScript = `window.plausible=window.plausible||function(){(window.plausible.q=window.plausible.q||[]).push(arguments)};window.plausible.init=window.plausible.init||function(options){window.plausible.o=options||{}};window.plausible.init({autoCapturePageviews:false})`;
 
-export default function RootLayout({
+export default async function RootLayout({
   children,
 }: Readonly<{
   children: React.ReactNode;
 }>) {
+  // Set per request by proxy.ts. Reading it also renders every page per
+  // request, which a nonce requires (see app/lib/csp.ts).
+  const nonce = (await headers()).get("x-nonce") ?? undefined;
   return (
     <html lang="en" className={`scroll-smooth ${display.variable} ${body.variable}`} data-scroll-behavior="smooth" suppressHydrationWarning>
       <head>
-        <script dangerouslySetInnerHTML={{ __html: themeScript }} />
-        {plausibleScriptURL && <script async src={plausibleScriptURL} />}
-        {plausibleScriptURL && <script dangerouslySetInnerHTML={{ __html: plausibleInitScript }} />}
+        <script nonce={nonce} dangerouslySetInnerHTML={{ __html: themeScript }} />
+        {plausibleScriptURL && <script nonce={nonce} async src={plausibleScriptURL} />}
+        {plausibleScriptURL && <script nonce={nonce} dangerouslySetInnerHTML={{ __html: plausibleInitScript }} />}
       </head>
       <body className="antialiased font-sans"><AnalyticsRouteTracker />{children}</body>
     </html>

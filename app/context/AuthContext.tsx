@@ -4,12 +4,29 @@ import React, { createContext, useContext, useEffect, useState } from "react";
 import { AUTH_SESSION_EXPIRED_EVENT, User, AuthAPI } from "@/app/lib/api";
 import { useRouter } from "next/navigation";
 import { guestSecret } from "@/app/lib/guest-secret";
+import { clearSignedInUser, migrateLegacySession, readStoredUser, storeSignedInUser } from "@/app/lib/session-client";
+
+// The session token lives in an httpOnly cookie set by this site's server
+// (app/lib/user-proxy.ts); nothing here can read it. `isSignedIn` follows the
+// stored profile, and the API's 401 is what ends a session.
+
+async function postJSON(url: string, body: unknown) {
+    const response = await fetch(url, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+        credentials: "same-origin",
+        cache: "no-store",
+    });
+    return { status: response.status };
+}
 
 interface AuthContextType {
     user: User | null;
-    token: string | null;
+    isSignedIn: boolean;
     isLoading: boolean;
-    login: (token: string, user: User) => void;
+    /** Call after a sign-in response; the server has already set the session cookie. */
+    login: (user: User) => void;
     updateUser: (user: User) => void;
     logout: () => void;
     loginAsGuest: () => Promise<void>;
@@ -23,7 +40,7 @@ interface AuthContextType {
 
 const AuthContext = createContext<AuthContextType>({
     user: null,
-    token: null,
+    isSignedIn: false,
     isLoading: true,
     login: () => { },
     updateUser: () => { },
@@ -40,31 +57,27 @@ export const useAuth = () => useContext(AuthContext);
 
 export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
     const [user, setUser] = useState<User | null>(null);
-    const [token, setToken] = useState<string | null>(null);
     const [isLoading, setIsLoading] = useState(true);
     const [isGuestClaimOpen, setIsGuestClaimOpen] = useState(false);
     const router = useRouter();
 
     useEffect(() => {
-        const savedUser = localStorage.getItem("finnri_user");
-        let restoredUser: User | null = null;
-        try {
-            if (savedUser) restoredUser = JSON.parse(savedUser) as User;
-        } catch {
-            localStorage.removeItem("finnri_user");
-        }
-        const restoredToken = localStorage.getItem("finnri_token");
-        const restoreTimer = window.setTimeout(() => {
-            setUser(restoredUser);
-            setToken(restoredToken);
+        let cancelled = false;
+        const restore = async () => {
+            // A browser signed in by an older build still holds its token in
+            // localStorage. Move it into the cookie before any API call, so
+            // nobody is signed out by the release.
+            await migrateLegacySession(localStorage, postJSON);
+            if (cancelled) return;
+            setUser(readStoredUser<User>(localStorage));
             setIsLoading(false);
-        }, 0);
-        return () => window.clearTimeout(restoreTimer);
+        };
+        void restore();
+        return () => { cancelled = true; };
     }, []);
 
     useEffect(() => {
         const expireSession = () => {
-            setToken(null);
             setUser(null);
             sessionStorage.setItem("finnri_auth_notice", "Your session expired. Sign in again to continue.");
             router.replace("/login");
@@ -73,28 +86,24 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
         return () => window.removeEventListener(AUTH_SESSION_EXPIRED_EVENT, expireSession);
     }, [router]);
 
-    const login = (newToken: string, newUser: User) => {
-        setToken(newToken);
+    const login = (newUser: User) => {
         setUser(newUser);
-        localStorage.setItem("finnri_token", newToken);
-        localStorage.setItem("finnri_user", JSON.stringify(newUser));
+        storeSignedInUser(localStorage, newUser);
         sessionStorage.removeItem("finnri_auth_notice");
     };
 
     const updateUser = (updatedUser: User) => {
         setUser(updatedUser);
-        localStorage.setItem("finnri_user", JSON.stringify(updatedUser));
+        storeSignedInUser(localStorage, updatedUser);
     };
 
     const logout = () => {
         // Revocation is best-effort so a network outage never traps a user in
-        // the app. The local credential is cleared immediately either way.
-        if (token) void AuthAPI.logout(token).catch(() => undefined);
-        setToken(null);
+        // the app. The proxy clears the cookie whatever the API answers, and
+        // the page waits for that so /login does not see a live session.
         setUser(null);
-        localStorage.removeItem("finnri_token");
-        localStorage.removeItem("finnri_user");
-        router.push("/login");
+        clearSignedInUser(localStorage);
+        void AuthAPI.logout().catch(() => undefined).finally(() => router.push("/login"));
     };
 
     const loginAsGuest = async () => {
@@ -103,8 +112,7 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
         localStorage.setItem("finnri_web_device_id", deviceId);
         const res = await AuthAPI.loginGuest(deviceId, guestSecret());
 
-        const { token, user } = res.data;
-        login(token, user);
+        login(res.data.user);
     };
 
     const claimGuest = async (claimToken: string, pin: string) => {
@@ -119,7 +127,7 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
             device_id: deviceId,
             biometrics_enabled: false,
         });
-        login(response.data.token, response.data.user);
+        login(response.data.user);
         return response.data.user;
     };
 
@@ -129,12 +137,12 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
         const deviceId = storedDeviceId || `web_${crypto.randomUUID()}`;
         localStorage.setItem("finnri_web_device_id", deviceId);
         const response = await AuthAPI.loginGoogle({ id_token: idToken, nonce, guest_uuid: user.uuid, device_id: deviceId, biometrics_enabled: false });
-        login(response.data.token, response.data.user);
+        login(response.data.user);
         return response.data.user;
     };
 
     return (
-        <AuthContext.Provider value={{ user, token, isLoading, login, updateUser, logout, loginAsGuest, isGuestClaimOpen, beginGuestClaim: () => setIsGuestClaimOpen(true), closeGuestClaim: () => setIsGuestClaimOpen(false), claimGuest, claimGuestWithGoogle }}>
+        <AuthContext.Provider value={{ user, isSignedIn: user !== null, isLoading, login, updateUser, logout, loginAsGuest, isGuestClaimOpen, beginGuestClaim: () => setIsGuestClaimOpen(true), closeGuestClaim: () => setIsGuestClaimOpen(false), claimGuest, claimGuestWithGoogle }}>
             {children}
         </AuthContext.Provider>
     );

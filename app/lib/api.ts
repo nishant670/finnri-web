@@ -1,5 +1,6 @@
 import axios, { AxiosError } from "axios";
 import type { AccountType, PaymentMode } from "@/app/lib/accounts";
+import { clearSignedInUser, hadStoredSession } from "@/app/lib/session-client";
 
 export interface User {
     id: number;
@@ -13,8 +14,9 @@ export interface User {
     created_at?: string;
 }
 
+// The API's sign-in answer as the browser sees it: the proxy has taken the
+// token out and put it in the session cookie.
 export interface AuthResponse {
-    token: string;
     expires_at?: string;
     user: User;
 }
@@ -619,19 +621,13 @@ export function asEntitlementError(error: unknown): EntitlementError | null {
     return error instanceof EntitlementError ? error : null;
 }
 
-const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8080";
-
+// Every call goes to this site's own `/api/v1/...` (app/api/v1/[...path]),
+// which adds the session from its httpOnly cookie and forwards to the API. No
+// token is attached here: page scripts never see one (SEC-4).
 export const api = axios.create({
-    baseURL: API_BASE_URL,
+    baseURL: "/api",
     headers: { "Content-Type": "application/json" },
-});
-
-api.interceptors.request.use((config) => {
-    if (typeof window !== "undefined") {
-        const token = localStorage.getItem("finnri_token");
-        if (token && config.headers) config.headers.Authorization = `Bearer ${token}`;
-    }
-    return config;
+    withCredentials: true,
 });
 
 api.interceptors.response.use(
@@ -639,9 +635,9 @@ api.interceptors.response.use(
     (error: AxiosError) => {
         const isAuthenticationRequest = error.config?.url?.startsWith("/v1/auth/");
         if (error.response?.status === 401 && !isAuthenticationRequest && typeof window !== "undefined") {
-            const hadSession = Boolean(localStorage.getItem("finnri_token") || localStorage.getItem("finnri_user"));
-            localStorage.removeItem("finnri_token");
-            localStorage.removeItem("finnri_user");
+            // The proxy has already cleared the cookie.
+            const hadSession = hadStoredSession(localStorage);
+            clearSignedInUser(localStorage);
             if (hadSession) window.dispatchEvent(new Event(AUTH_SESSION_EXPIRED_EVENT));
             return Promise.reject(new SessionExpiredError());
         }
@@ -672,7 +668,11 @@ api.interceptors.response.use(
  * trying.
  */
 export function isApiUnreachable(error: unknown) {
-    return axios.isAxiosError(error) && !error.response;
+    if (!axios.isAxiosError(error)) return false;
+    if (!error.response) return true;
+    // The same-origin proxy answers for an API it could not reach.
+    const payload = error.response.data as { error?: unknown } | undefined;
+    return error.response.status === 502 && payload?.error === "backend_unavailable";
 }
 
 export function apiErrorMessage(error: unknown, fallback: string) {
@@ -684,7 +684,7 @@ export function apiErrorMessage(error: unknown, fallback: string) {
         return error.requiredPlan ? `A paid Finnri plan unlocks ${error.featureLabel || "this feature"}.` : `This workspace doesn’t include ${error.featureLabel || "this feature"} yet.`;
     }
     if (!axios.isAxiosError(error)) return fallback;
-    if (!error.response) {
+    if (isApiUnreachable(error)) {
         // This used to tell the reader to confirm the backend was running and
         // allowed this web address. That is a note to whoever wrote the page,
         // and `/pay` and the split-invite page both put it in front of members
@@ -711,9 +711,7 @@ export const AuthAPI = {
     login: (payload: { identifier: string; pin: string; device_id?: string }) => api.post<AuthResponse>("/v1/auth/login", payload),
     resetPIN: (payload: { claim_token: string; pin: string; device_id?: string; biometrics_enabled?: boolean }) =>
         api.post<AuthResponse>("/v1/auth/pin/reset", payload),
-    logout: (token?: string) => api.post<{ message: string }>("/v1/auth/logout", undefined, token
-        ? { headers: { Authorization: `Bearer ${token}` } }
-        : undefined),
+    logout: () => api.post<{ message: string }>("/v1/auth/logout"),
     revokeAllSessions: () => api.post<{ message: string; revoked: number }>("/v1/auth/sessions/revoke-all"),
 };
 

@@ -19,7 +19,7 @@ export function toolOgImage(lines: string[], subtitle: string) {
         </div>
         <div style={{ fontSize: 32, color: "#5A5A5A" }}>{subtitle}</div>
       </div>
-      <div style={{ display: "flex", gap: "16px", fontSize: 26, color: "#C2410C", fontWeight: 700 }}><span>Free</span><span>•</span><span>No sign-up</span><span>•</span><span>Made for India</span></div>
+      <div style={{ display: "flex", gap: "16px", fontSize: 26, color: "#E8663F", fontWeight: 700 }}><span>Free</span><span>•</span><span>No sign-up</span><span>•</span><span>Made for India</span></div>
     </div>,
     toolOgSize,
   );

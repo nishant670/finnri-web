@@ -6,6 +6,8 @@ import { CheckCircle2, Loader2, ShieldCheck, XCircle } from "lucide-react";
 import { api, apiErrorMessage } from "@/app/lib/api";
 import { formatMinor } from "@/app/lib/billing-format";
 import { loadRazorpayCheckout } from "@/app/lib/billing";
+import { SITE_URL } from "@/app/lib/site";
+import BrandMark from "@/app/components/ui/BrandMark";
 
 /**
  * The hosted pay page.
@@ -67,6 +69,9 @@ function PayScreen() {
                 currency: order.currency,
                 name: "Finnri",
                 description: order.plan_name,
+                // The coral app-icon tile, so the checkout shows the same
+                // logo people tapped to get here.
+                image: `${SITE_URL}/finnri-logo.png`,
                 order_id: order.order_id,
                 theme: { color: "#2D2D2D" },
                 handler: () => {
@@ -119,6 +124,7 @@ function PayScreen() {
 
     return (
         <main className="font-body mx-auto flex min-h-dvh w-full max-w-md flex-col justify-center gap-6 px-5 py-10">
+            <BrandMark compact tagline={false} />
             <div className="rounded-3xl border border-border bg-card p-7 shadow-sm">
                 {phase.name === "loading" && (
                     <p className="flex items-center gap-3 text-sm font-medium text-muted">
@@ -168,10 +174,7 @@ function PayScreen() {
 
                 {(phase.name === "ready" || phase.name === "opening") && (
                     <div className="flex flex-col gap-5">
-                        <div>
-                            <p className="text-[11px] font-bold uppercase tracking-[0.14em] text-muted">Finnri</p>
-                            <h1 className="mt-1 text-xl font-bold font-display">{phase.order.plan_name}</h1>
-                        </div>
+                        <h1 className="text-xl font-bold font-display">{phase.order.plan_name}</h1>
                         <p className="text-4xl font-bold font-display tabular-nums">
                             {formatMinor(phase.order.amount_minor, phase.order.currency)}
                         </p>

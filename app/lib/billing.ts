@@ -1,5 +1,6 @@
 import { api } from "@/app/lib/api";
 import type { BillingInterval, LaunchOfferStatus, PlanOffer } from "@/app/lib/billing-format";
+import { SITE_URL } from "@/app/lib/site";
 
 export { discountPercent, formatMinor, intervalLabel, launchOfferNotice, offerForViewer } from "@/app/lib/billing-format";
 export type { BillingInterval, LaunchOfferStatus, PlanOffer } from "@/app/lib/billing-format";
@@ -86,6 +87,8 @@ interface RazorpayOptions {
     currency: string;
     name: string;
     description: string;
+    /** Square logo shown at the top of the checkout. */
+    image?: string;
     order_id: string;
     prefill?: { name?: string; email?: string; contact?: string };
     theme?: { color?: string };
@@ -183,6 +186,7 @@ export async function openCheckout(
             currency: order.currency,
             name: "Finnri",
             description: order.plan_name,
+            image: `${SITE_URL}/finnri-logo.png`,
             order_id: order.order_id,
             prefill,
             theme: { color: "#2D2D2D" },

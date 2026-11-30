@@ -44,6 +44,12 @@ npm test
 npm run build
 ```
 
+A browser smoke test drives that build through the landing page, guest sign-in, the dashboard and sign-out, with a fake API behind the proxy (`e2e/`). It needs the build above and, once, `npx playwright install chromium`:
+
+```bash
+npm run test:e2e
+```
+
 ## Deploys
 
 `main` deploys to `finnri.app` on Vercel. PRs go to `testing/receipts-and-statements` (staging) only; production moves through one `testing → main` PR. Production variables are listed in `PRODUCTION_ENV.md` in the shared `finnri/docs/` folder.

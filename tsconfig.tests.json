@@ -48,6 +48,12 @@
     "app/lib/split-ledger.ts",
     "app/lib/split-ledger.test.ts",
     "app/lib/card-catalogue.ts",
-    "app/lib/card-catalogue.test.ts"
+    "app/lib/card-catalogue.test.ts",
+    "app/lib/user-proxy.ts",
+    "app/lib/user-proxy.test.ts",
+    "app/lib/session-client.ts",
+    "app/lib/session-client.test.ts",
+    "app/lib/csp.ts",
+    "app/lib/csp.test.ts"
   ]
 }

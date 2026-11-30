@@ -29,7 +29,7 @@ type Phase =
 
 export default function InviteClient({ token }: { token: string }) {
     const router = useRouter();
-    const { token: authToken, isLoading: authLoading } = useAuth();
+    const { isSignedIn, isLoading: authLoading } = useAuth();
     const [phase, setPhase] = useState<Phase>({ name: "loading" });
     const [accepting, setAccepting] = useState(false);
     const [acceptError, setAcceptError] = useState("");
@@ -59,7 +59,7 @@ export default function InviteClient({ token }: { token: string }) {
 
     const continueOnWeb = async () => {
         const returnPath = `/invite/split/${encodeURIComponent(token)}`;
-        if (!authToken) {
+        if (!isSignedIn) {
             rememberAuthReturnTo(returnPath);
             router.push("/login");
             return;
@@ -123,7 +123,7 @@ export default function InviteClient({ token }: { token: string }) {
                     {phase.name === "ready" && (
                         <div className="mt-8 grid gap-3">
                             <a href={openAppHref} className="inline-flex min-h-14 items-center justify-center gap-2 rounded-full bg-accent px-6 font-bold text-on-accent">Open in the Finnri app <ExternalLink className="h-4 w-4" /></a>
-                            <button disabled={accepting || authLoading} onClick={() => void continueOnWeb()} className="inline-flex min-h-14 items-center justify-center gap-2 rounded-full border border-border px-6 font-bold disabled:opacity-60">{accepting ? <Loader2 className="h-5 w-5 animate-spin" /> : authToken ? "Join on the web" : "Sign in and continue on the web"}<ArrowRight className="h-4 w-4" /></button>
+                            <button disabled={accepting || authLoading} onClick={() => void continueOnWeb()} className="inline-flex min-h-14 items-center justify-center gap-2 rounded-full border border-border px-6 font-bold disabled:opacity-60">{accepting ? <Loader2 className="h-5 w-5 animate-spin" /> : isSignedIn ? "Join on the web" : "Sign in and continue on the web"}<ArrowRight className="h-4 w-4" /></button>
                         </div>
                     )}
 

@@ -50,7 +50,7 @@ export default function PrivacyPolicyPage() {
             <section>
                 <h2>5. Storage and security</h2>
                 <p>Production connections and stored records are encrypted in transit and at rest. Finnri also uses authenticated, user-owned API routes and expiring sessions to restrict access. No system is perfectly secure, so please use a strong device lock and do not share your sign-in codes or PIN.</p>
-                <p className="mt-3">The web dashboard stores its session token and basic user profile in browser local storage so you remain signed in. It does not currently use third-party advertising cookies.</p>
+                <p className="mt-3">The web dashboard keeps you signed in with a secure, first-party session cookie that page scripts cannot read, and stores your basic profile (name, email or phone) in browser local storage so it can show it straight away. It does not currently use third-party advertising cookies.</p>
             </section>
 
             <section>

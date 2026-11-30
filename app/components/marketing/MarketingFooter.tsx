@@ -11,7 +11,7 @@ export default function MarketingFooter() {
       <div className={`${shell} grid gap-10 md:grid-cols-[1.4fr_1fr_1fr_1fr]`}>
         <div>
           <BrandMark />
-          <p className="mt-4 max-w-xs text-sm leading-relaxed text-muted">Day-to-day money tracking for India, by voice, text or tap — saved only when you say so.</p>
+          <p className="mt-4 max-w-xs text-sm leading-relaxed text-muted">Log any spend by voice, text or tap, see where your money leaks, and save towards what matters. Nothing is saved until you say so.</p>
           {PLAY_STORE_LISTED && <PlayBadge size="md" className="mt-5" />}
         </div>
         <FooterColumn title="Product" links={[["/#features", "Features"], ["/#pricing", "Pricing"], ["/tools/sip-calculator", "SIP calculator"], ["/tools/emi-calculator", "EMI calculator"], ["/login", "Web dashboard"]]} />

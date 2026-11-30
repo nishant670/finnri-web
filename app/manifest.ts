@@ -2,9 +2,9 @@ import type { MetadataRoute } from "next";
 
 export default function manifest(): MetadataRoute.Manifest {
     return {
-        name: "Finnri — Money tracking and planning",
+        name: "Finnri — Track money. Save money.",
         short_name: "Finnri",
-        description: "Confirm-first money tracking and financial planning tools for India.",
+        description: "Track your money in and out, find where it leaks, and save more. Made for India.",
         start_url: "/",
         display: "standalone",
         background_color: "#FDF5F7",

@@ -9,11 +9,11 @@ export default function BrandMark({ compact = false, tagline = true }: { compact
                 <rect width="100" height="100" rx="22.5" fill={BRAND_CORAL} />
                 <path d={MARK_PATH} fill={BRAND_CHARCOAL} />
             </svg>
-            <span className="flex flex-col gap-1">
+            <span className="flex flex-col items-start gap-1">
                 <svg role="img" aria-label="finnri" viewBox={WORDMARK_VIEWBOX} className={cn("w-auto", compact ? "h-[17px]" : "h-[19px]")}>
                     <path d={WORDMARK_PATH} fill="currentColor" />
                 </svg>
-                {tagline ? <span className="text-[11px] leading-4 text-muted">Money clarity</span> : null}
+                {tagline ? <span className="text-[11px] leading-4 text-muted">Track money. Save money.</span> : null}
             </span>
         </span>
     );

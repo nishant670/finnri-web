@@ -47,12 +47,12 @@ const faqs = [
 ];
 
 export const metadata: Metadata = {
-  title: "Finnri | Track expenses by just saying them — made for India",
-  description: "Say or type what you spent — “250 for lunch on UPI” — and Finnri drafts the amount, category and account, then saves it only after you check. Free on Android and the web, with free SIP and EMI calculators.",
+  title: "Finnri | Track money. Save money. Expense tracker for India",
+  description: "Say or type what you spent — “250 for lunch on UPI” — and Finnri drafts the amount, category and account, then saves it only after you check. See where your money leaks and save towards your goals. Free on Android and the web, with free SIP and EMI calculators.",
   alternates: { canonical: "/" },
   openGraph: {
-    title: "Finnri | Track every rupee by just saying it",
-    description: "Voice and text expense tracking for India that asks before it saves. UPI, cards, cash, splits with friends — no bank login.",
+    title: "Finnri | Track money. Save money.",
+    description: "Log every rupee by just saying it — UPI, cards, cash and splits with friends — then see where it leaks and save more. No bank login.",
     url: SITE_URL,
     siteName: "Finnri",
     type: "website",
@@ -145,7 +145,7 @@ export default async function Home() {
               <span className="relative grid h-5 w-5 place-items-center rounded-full bg-accent/20">
                 <span className="h-2 w-2 rounded-full bg-accent" />
               </span>
-              Expense tracking for India · Android &amp; web
+              Track money. Save money. · Android &amp; web
             </p>
             <h1 className="font-display mb-6 text-[44px] font-bold leading-[1.02] sm:text-6xl lg:text-[76px]">
               {headline.map((word, index) => (

@@ -95,7 +95,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
     const router = useRouter();
     const searchParams = useSearchParams();
     const transactionQuery = pathname.startsWith("/dashboard/transactions") ? searchParams.get("q") || "" : "";
-    const { user, token, isLoading, logout, beginGuestClaim } = useAuth();
+    const { user, isSignedIn, isLoading, logout, beginGuestClaim } = useAuth();
     const isHydrated = useHydrated();
 
     useEffect(() => {
@@ -116,12 +116,12 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
     }, []);
 
     useEffect(() => {
-        if (!isLoading && !token) router.replace("/login");
-    }, [isLoading, router, token]);
+        if (!isLoading && !isSignedIn) router.replace("/login");
+    }, [isLoading, router, isSignedIn]);
 
     useEffect(() => {
-        if (token) void loadNotifications();
-    }, [loadNotifications, token]);
+        if (isSignedIn) void loadNotifications();
+    }, [loadNotifications, isSignedIn]);
 
     useEffect(() => {
         setGlobalSearch(transactionQuery);
@@ -172,7 +172,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
 
     const pageTitle = NAV_ITEMS.find((item) => isActive(item.href, pathname))?.name ?? "Dashboard";
 
-    if (!isHydrated || isLoading || !token) {
+    if (!isHydrated || isLoading || !isSignedIn) {
         return <div className="min-h-screen grid place-items-center bg-background text-sm font-semibold text-muted">Opening your dashboard…</div>;
     }
 

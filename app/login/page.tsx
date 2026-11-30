@@ -32,7 +32,7 @@ function webDeviceID() {
 
 export default function LoginPage() {
     const router = useRouter();
-    const { login, loginAsGuest, user, token, isLoading: authIsLoading } = useAuth();
+    const { login, loginAsGuest, user, isSignedIn, isLoading: authIsLoading } = useAuth();
     const [step, setStep] = useState<LoginStep>("choice");
     const [authMode, setAuthMode] = useState<AuthMode>("login");
     const [loginType, setLoginType] = useState<"email" | "phone">("email");
@@ -50,15 +50,15 @@ export default function LoginPage() {
     const [otpClock, setOtpClock] = useState(() => Date.now());
     const completingAuth = useRef(false);
 
-    const completeLogin = useCallback((newToken: string, newUser: Parameters<typeof login>[1]) => {
+    const completeLogin = useCallback((newUser: Parameters<typeof login>[0]) => {
         completingAuth.current = true;
-        login(newToken, newUser);
+        login(newUser);
         router.replace(consumeAuthReturnTo());
     }, [login, router]);
 
     useEffect(() => {
-        if (!authIsLoading && token && !completingAuth.current) router.replace(consumeAuthReturnTo());
-    }, [authIsLoading, router, token]);
+        if (!authIsLoading && isSignedIn && !completingAuth.current) router.replace(consumeAuthReturnTo());
+    }, [authIsLoading, router, isSignedIn]);
 
     useEffect(() => {
         const authNotice = sessionStorage.getItem("finnri_auth_notice");
@@ -86,7 +86,7 @@ export default function LoginPage() {
                 biometrics_enabled: false,
             });
             trackAnalyticsEvent(ANALYTICS_EVENTS.funnelAuthenticated, { method: "google" });
-            completeLogin(result.data.token, result.data.user);
+            completeLogin(result.data.user);
         } catch (requestError) {
             setError(apiErrorMessage(requestError, "Google sign-in failed."));
         } finally {
@@ -178,7 +178,7 @@ export default function LoginPage() {
                 response = await AuthAPI.login({ identifier, pin, device_id: deviceID });
             }
             sessionStorage.removeItem("finnri_claim_token");
-            completeLogin(response.data.token, response.data.user);
+            completeLogin(response.data.user);
         } catch (requestError) {
             setError(apiErrorMessage(requestError, authMode === "login" ? "That PIN didn’t work. Try again." : "Your verification session expired. Request a new code."));
         } finally { setIsLoading(false); }
@@ -223,7 +223,7 @@ export default function LoginPage() {
     const expiresAtTime = new Date(otpExpiresAt).getTime();
     const expirySeconds = Number.isFinite(expiresAtTime) ? Math.max(0, Math.ceil((expiresAtTime - otpClock) / 1000)) : 0;
 
-    if (authIsLoading || token) {
+    if (authIsLoading || isSignedIn) {
         return <main className="font-body grid min-h-screen place-items-center bg-background text-sm font-semibold text-muted">Opening your dashboard…</main>;
     }
 

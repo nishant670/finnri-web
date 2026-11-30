@@ -145,7 +145,7 @@ export default async function Home() {
               <span className="relative grid h-5 w-5 place-items-center rounded-full bg-accent/20">
                 <span className="h-2 w-2 rounded-full bg-accent" />
               </span>
-              Track money. Save money. · Android &amp; web
+              Track money. Save money.
             </p>
             <h1 className="font-display mb-6 text-[44px] font-bold leading-[1.02] sm:text-6xl lg:text-[76px]">
               {headline.map((word, index) => (

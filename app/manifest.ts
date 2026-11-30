@@ -4,7 +4,7 @@ export default function manifest(): MetadataRoute.Manifest {
     return {
         name: "Finnri — Track money. Save money.",
         short_name: "Finnri",
-        description: "Track money in and out, find where it leaks, and save towards your goals. Made for India.",
+        description: "Track your money in and out, find where it leaks, and save towards your goals. Made for India.",
         start_url: "/",
         display: "standalone",
         background_color: "#FDF5F7",

@@ -48,7 +48,7 @@ const faqs = [
 
 export const metadata: Metadata = {
   title: "Finnri | Track money. Save money. Expense tracker for India",
-  description: "Say or type what you spent — “250 for lunch on UPI” — and Finnri drafts the amount, category and account, then saves it only after you check. See where your money leaks and save towards your goals. Free on Android and the web, with free SIP and EMI calculators.",
+  description: "Say or type what you spent — “250 for lunch on UPI” — and Finnri drafts the amount, category and account, then saves it only after you check. See where your money leaks and save more. Free on Android and the web, with free SIP and EMI calculators.",
   alternates: { canonical: "/" },
   openGraph: {
     title: "Finnri | Track money. Save money.",

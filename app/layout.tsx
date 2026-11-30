@@ -8,7 +8,7 @@ import AnalyticsRouteTracker from "./components/analytics/AnalyticsRouteTracker"
 export const metadata: Metadata = {
   metadataBase: new URL(SITE_URL),
   title: "Finnri | Track money. Save money.",
-  description: "Track your money in and out, find where it leaks, and save towards your goals with Finnri.",
+  description: "Track your money in and out, find where it leaks, and save more with Finnri.",
   manifest: "/manifest.webmanifest",
   // Icons come from file conventions: app/favicon.ico, app/icon.svg, app/apple-icon.png.
 };

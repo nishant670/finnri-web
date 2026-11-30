@@ -81,7 +81,7 @@ export default async function Home() {
     // Structured data is not passed through `metadataBase`, so this URL has to
     // be absolute here or it ships to crawlers as the literal string "/".
     url: SITE_URL,
-    description: "Confirm-first money tracking and financial planning tools for India.",
+    description: "Track money. Save money. Log every rupee by just saying it, see where it leaks, and save more. Made for India.",
     potentialAction: {
       "@type": "UseAction",
       target: `${SITE_URL}/tools`,

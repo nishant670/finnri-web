@@ -17,6 +17,7 @@ import {
 import { cn } from "@/app/lib/utils";
 import { apiErrorMessage, EntriesAPI, SplitAPI, SplitBill, Transaction } from "@/app/lib/api";
 import { formatDate, formatMoney, formatTime, toLocalISO } from "@/app/lib/format";
+import { transactionMerchantLine, transactionName } from "@/app/lib/transaction-display";
 import Dialog from "@/app/components/ui/Dialog";
 import ConfirmDialog from "@/app/components/ui/ConfirmDialog";
 import CategoryTile from "@/app/components/ui/CategoryTile";
@@ -62,7 +63,7 @@ export default function TransactionDetailsDrawer({ isOpen, onClose, onChanged, t
         setError("");
         try {
             await EntriesAPI.delete(transaction.id);
-            toast({ title: `${transaction.merchant || transaction.title} deleted` });
+            toast({ title: `${transactionName(transaction)} deleted` });
             onChanged?.();
             onClose();
         } catch (err) {
@@ -98,7 +99,7 @@ export default function TransactionDetailsDrawer({ isOpen, onClose, onChanged, t
                 notes: transaction.notes,
                 account_id: transaction.account_id,
             });
-            toast({ title: `${response.data.merchant || response.data.title} duplicated` });
+            toast({ title: `${transactionName(response.data)} duplicated` });
             onChanged?.();
             onClose();
         } catch (err) {
@@ -125,8 +126,8 @@ export default function TransactionDetailsDrawer({ isOpen, onClose, onChanged, t
                             <div className="flex items-start gap-4">
                                 <CategoryTile category={transaction.category} size={48} />
                                 <div className="min-w-0 flex-1">
-                                    <h4 className="font-display truncate text-2xl font-bold">{transaction.merchant || transaction.title || "Untitled"}</h4>
-                                    {transaction.merchant && transaction.title && transaction.title !== transaction.merchant ? <p className="truncate text-sm text-muted">{transaction.title}</p> : null}
+                                    <h4 className="font-display truncate text-2xl font-bold">{transactionName(transaction)}</h4>
+                                    {transactionMerchantLine(transaction) ? <p className="truncate text-sm text-muted">{transactionMerchantLine(transaction)}</p> : null}
                                 </div>
                             </div>
                             <p className={cn("font-display text-[40px] font-bold leading-none tabular-nums", transaction.type === "income" && "text-positive")}>{transaction.type === "income" ? "+" : "−"}{formatMoney(transaction.amount)}</p>
@@ -174,8 +175,8 @@ export default function TransactionDetailsDrawer({ isOpen, onClose, onChanged, t
                         </div>
                     </div>
             </Dialog>
-            <ConfirmDialog open={confirmAction === "delete"} title={`Delete ${transaction.merchant || transaction.title}?`} description="This permanently removes the financial record. It cannot be undone." confirmLabel="Delete permanently" busy={loading} onClose={() => setConfirmAction(null)} onConfirm={handleDelete} />
-            <ConfirmDialog open={confirmAction === "duplicate"} title={`Duplicate ${transaction.merchant || transaction.title}?`} description={`This will create another ${formatMoney(transaction.amount)} record dated today.`} confirmLabel="Create duplicate" destructive={false} busy={loading} onClose={() => setConfirmAction(null)} onConfirm={handleDuplicate} />
+            <ConfirmDialog open={confirmAction === "delete"} title={`Delete ${transactionName(transaction)}?`} description="This permanently removes the financial record. It cannot be undone." confirmLabel="Delete permanently" busy={loading} onClose={() => setConfirmAction(null)} onConfirm={handleDelete} />
+            <ConfirmDialog open={confirmAction === "duplicate"} title={`Duplicate ${transactionName(transaction)}?`} description={`This will create another ${formatMoney(transaction.amount)} record dated today.`} confirmLabel="Create duplicate" destructive={false} busy={loading} onClose={() => setConfirmAction(null)} onConfirm={handleDuplicate} />
         </>
     );
 }

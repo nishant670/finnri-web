@@ -11,6 +11,7 @@ import CategoryTile from "@/app/components/ui/CategoryTile";
 import { Account, AccountsAPI, apiErrorMessage, EntriesAPI, ReportsAPI, SplitBill, Transaction, TransactionReportSummary } from "@/app/lib/api";
 import { formatDateRange, formatMoney, formatRupees } from "@/app/lib/format";
 import { downloadTransactionsCSV } from "@/app/lib/export-transactions";
+import { netCashflow, transactionMerchantLine, transactionName } from "@/app/lib/transaction-display";
 import { cn } from "@/app/lib/utils";
 import Skeleton from "@/app/components/ui/Skeleton";
 import { useToast } from "@/app/components/ui/Toast";
@@ -56,13 +57,14 @@ function groupByDay(rows: Transaction[], page: number, totalPages: number): DayG
 
 function TransactionRow({ transaction, onOpen }: { transaction: Transaction; onOpen: () => void }) {
     const income = transaction.type === "income";
+    const merchantLine = transactionMerchantLine(transaction);
     return (
         <button type="button" onClick={onOpen} className="grid w-full grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3 px-4 py-3 text-left transition-colors hover:bg-track sm:px-5 lg:grid-cols-[36px_minmax(0,2fr)_minmax(0,1fr)_minmax(0,1fr)_8rem] lg:gap-4">
             <CategoryTile category={transaction.category} />
             <span className="min-w-0">
-                <span className="block truncate text-[15px] font-semibold">{transaction.merchant || transaction.title}</span>
+                <span className="block truncate text-[15px] font-semibold">{transactionName(transaction)}</span>
                 <span className="block truncate text-[13px] text-muted lg:hidden">{transaction.category} · {transaction.account?.name || transaction.mode}</span>
-                {transaction.merchant && transaction.title && transaction.title !== transaction.merchant ? <span className="hidden truncate text-[13px] text-muted lg:block">{transaction.title}</span> : null}
+                {merchantLine ? <span className="hidden truncate text-[13px] text-muted lg:block">{merchantLine}</span> : null}
             </span>
             <span className="hidden truncate text-sm lg:block">{transaction.category}</span>
             <span className="hidden truncate text-sm text-muted lg:block">{transaction.account?.name || transaction.mode}</span>
@@ -173,7 +175,7 @@ export default function TransactionsScreen() {
                     {summary && <>
                         <span><span className="text-muted">Spent </span><span className="font-bold tabular-nums">{formatRupees(summary.total_expense)}</span></span>
                         <span><span className="text-muted">Received </span><span className="font-bold tabular-nums text-positive">{formatRupees(summary.total_income)}</span></span>
-                        <span><span className="text-muted">Net </span><span className={cn("font-bold tabular-nums", summary.net_cashflow < 0 ? "text-negative" : "text-positive")}>{summary.net_cashflow < 0 ? "−" : "+"}{formatRupees(Math.abs(summary.net_cashflow))}</span></span>
+                        {netCashflow(summary.total_income, summary.net_cashflow) ? <span><span className="text-muted">Net </span><span className={cn("font-bold tabular-nums", summary.net_cashflow < 0 ? "text-negative" : "text-positive")}>{summary.net_cashflow < 0 ? "−" : "+"}{formatRupees(Math.abs(summary.net_cashflow))}</span></span> : null}
                     </>}
                 </section>
             )}

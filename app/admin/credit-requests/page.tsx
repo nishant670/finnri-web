@@ -23,12 +23,15 @@ import {
 import { formatDate } from "@/app/lib/format";
 import { cn } from "@/app/lib/utils";
 
+const PAGE_SIZE = 50;
+
 type Pending = { kind: "gift" | "decline"; item: CreditRequestItem; credits: number; expiryDays: number | null };
 
 /** People asking for free AI credits: gift them, or decline with the fixed reply. */
 export default function CreditRequestsPage() {
     const { toast } = useToast();
     const [status, setStatus] = useState<CreditRequestStatus | "all">("pending");
+    const [pageNumber, setPageNumber] = useState(1);
     const [page, setPage] = useState<CreditRequestPage | null>(null);
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState("");
@@ -38,17 +41,18 @@ export default function CreditRequestsPage() {
     const [confirming, setConfirming] = useState<Pending | null>(null);
     const [busy, setBusy] = useState(false);
 
+    // Clears nothing it didn't set: a failed decision's message must outlive
+    // the reload that follows it.
     const load = useCallback(async () => {
         setLoading(true);
-        setError("");
         try {
-            setPage(await AdminAPI.get<CreditRequestPage>(withQuery("credit-requests", { status, page_size: 100 })));
+            setPage(await AdminAPI.get<CreditRequestPage>(withQuery("credit-requests", { status, page: pageNumber, page_size: PAGE_SIZE })));
         } catch (reason) {
             setError(reason instanceof Error ? reason.message : "Unable to load credit requests");
         } finally {
             setLoading(false);
         }
-    }, [status]);
+    }, [status, pageNumber]);
     useEffect(() => {
         void load();
     }, [load]);
@@ -57,6 +61,7 @@ export default function CreditRequestsPage() {
         if (!confirming) return;
         const { kind, item } = confirming;
         setBusy(true);
+        setError("");
         try {
             if (kind === "gift") {
                 await AdminAPI.post(`credit-requests/${item.request.id}/approve`, creditGiftBody(confirming.credits, confirming.expiryDays));
@@ -96,7 +101,7 @@ export default function CreditRequestsPage() {
 
             <section className="grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4">
                 <StatTile label="Waiting" value={page?.pending_count ?? 0} />
-                <StatTile label={`Shown (${CREDIT_REQUEST_FILTERS.find((f) => f.value === status)?.label ?? ""})`} value={page?.total ?? 0} />
+                <StatTile label={`${CREDIT_REQUEST_FILTERS.find((f) => f.value === status)?.label ?? ""} in total`} value={page?.total ?? 0} />
             </section>
 
             <div className="flex flex-wrap gap-2" role="tablist" aria-label="Request status">
@@ -105,7 +110,11 @@ export default function CreditRequestsPage() {
                         key={filter.value}
                         role="tab"
                         aria-selected={status === filter.value}
-                        onClick={() => setStatus(filter.value)}
+                        onClick={() => {
+                            setStatus(filter.value);
+                            setPageNumber(1);
+                            setError("");
+                        }}
                         className={cn(
                             "h-10 rounded-full border px-4 text-sm font-bold",
                             status === filter.value ? "border-accent bg-selected text-accent" : "border-border bg-card hover:bg-track",
@@ -223,6 +232,30 @@ export default function CreditRequestsPage() {
                     </div>
                 )}
             </section>
+
+            {page && page.total > page.page_size && (
+                <nav className="flex items-center justify-between gap-3 text-sm" aria-label="Pages">
+                    <span className="text-muted">
+                        {(page.page - 1) * page.page_size + 1}–{Math.min(page.page * page.page_size, page.total)} of {page.total}
+                    </span>
+                    <div className="flex gap-2">
+                        <button
+                            disabled={page.page <= 1 || loading}
+                            onClick={() => setPageNumber((n) => Math.max(1, n - 1))}
+                            className="h-10 rounded-full border border-border px-4 font-bold hover:bg-track disabled:opacity-50"
+                        >
+                            Previous
+                        </button>
+                        <button
+                            disabled={page.page * page.page_size >= page.total || loading}
+                            onClick={() => setPageNumber((n) => n + 1)}
+                            className="h-10 rounded-full border border-border px-4 font-bold hover:bg-track disabled:opacity-50"
+                        >
+                            Next
+                        </button>
+                    </div>
+                </nav>
+            )}
 
             <ConfirmDialog
                 open={confirming !== null}

@@ -8,6 +8,7 @@ import { EmptyPanel, ErrorNotice, iconButton, Monogram, PageHeader, Panel, Ranke
 import CategoryTile from "@/app/components/ui/CategoryTile";
 import { Account, AccountsAPI, apiErrorMessage, ReportsAPI, TransactionReportResponse } from "@/app/lib/api";
 import { formatDateRange, formatRupees, toLocalISO } from "@/app/lib/format";
+import { netCashflow } from "@/app/lib/transaction-display";
 import { daysIn, percentChange } from "@/app/lib/period";
 import { downloadReportRollupsCSV } from "@/app/lib/export-report";
 import { transactionHref } from "@/app/lib/transaction-links";
@@ -75,6 +76,8 @@ export default function ReportsScreen() {
     }, [loadReport]);
 
     const summary = report?.summary;
+    // P41: with no income logged, Net is just the spend with a minus sign.
+    const netShown = summary ? netCashflow(summary.total_income, summary.net_cashflow) : null;
     const previousSummary = previous?.summary;
     const hasData = Boolean(summary?.transaction_count);
     const days = range ? daysIn(range) : null;
@@ -158,7 +161,7 @@ export default function ReportsScreen() {
                     <StatStrip label="Report totals">
                         <Stat label="Spent" value={formatRupees(summary.total_expense)} change={previousSummary ? percentChange(summary.total_expense, previousSummary.total_expense) : undefined} goodWhen="down" detail={plural(summary.expense_count, "spend")} />
                         <Stat label="Received" value={formatRupees(summary.total_income)} change={previousSummary ? percentChange(summary.total_income, previousSummary.total_income) : undefined} goodWhen="up" detail={plural(summary.income_count, "payment")} />
-                        <Stat label="Net" value={`${summary.net_cashflow < 0 ? "−" : "+"}${formatRupees(Math.abs(summary.net_cashflow))}`} tone={summary.net_cashflow < 0 ? "negative" : "positive"} detail={summary.net_cashflow < 0 ? "Spent more than received" : "Received more than spent"} />
+                        {netShown ? <Stat label="Net" value={`${netShown.negative ? "−" : "+"}${formatRupees(netShown.amount)}`} tone={netShown.negative ? "negative" : "positive"} detail={netShown.negative ? "Spent more than received" : "Received more than spent"} /> : <Stat label="Net" value="—" detail="Shows when there’s income" />}
                         <Stat label="Spent a day" value={days ? formatRupees(summary.total_expense / days) : "—"} change={days && previousSummary && comparison ? percentChange(summary.total_expense / days, previousSummary.total_expense / daysIn(comparison)) : undefined} goodWhen="down" detail={days ? `over ${plural(days, "day")}` : "Pick a period"} />
                     </StatStrip>
 

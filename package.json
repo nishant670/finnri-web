@@ -8,7 +8,8 @@
     "start": "next start",
     "lint": "eslint",
     "test": "tsc -p tsconfig.tests.json && TZ=Asia/Kolkata node --test .test-build/app/lib/*.test.js",
-    "test:calculators": "tsc -p tsconfig.tests.json && TZ=Asia/Kolkata node --test --test-name-pattern='EMI|SIP' .test-build/app/lib/calculators.test.js"
+    "test:calculators": "tsc -p tsconfig.tests.json && TZ=Asia/Kolkata node --test --test-name-pattern='EMI|SIP' .test-build/app/lib/calculators.test.js",
+    "test:e2e": "playwright test"
   },
   "dependencies": {
     "@sentry/nextjs": "^10.74.0",
@@ -23,6 +24,7 @@
     "tailwind-merge": "^3.4.0"
   },
   "devDependencies": {
+    "@playwright/test": "^1.65.1",
     "@tailwindcss/postcss": "^4",
     "@types/node": "^20",
     "@types/react": "^19",

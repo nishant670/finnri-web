@@ -39,6 +39,20 @@ jobs:
         run: npm test
       - name: Build
         run: npm run build
+      # The build above, in a real browser, with a fake API behind the proxy:
+      # landing page, guest sign-in, dashboard, sign out (e2e/smoke.spec.ts).
+      - name: Browser for the smoke test
+        run: npx playwright install --with-deps chromium
+      - name: Smoke test
+        run: npm run test:e2e
+      - name: Keep the smoke test's trace when it fails
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: smoke-test-results
+          path: test-results/
+          if-no-files-found: ignore
+          retention-days: 7
       # Fails only on high or critical advisories in what ships to users.
       - name: Dependency audit
         run: npm audit --omit=dev --audit-level=high

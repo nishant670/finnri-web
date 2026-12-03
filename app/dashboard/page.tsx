@@ -13,6 +13,7 @@ import { buttonPrimary, buttonSecondary, EmptyPanel, ErrorNotice, iconButton, Pa
 import CategoryTile from "@/app/components/ui/CategoryTile";
 import { apiErrorMessage, DashboardAPI, DashboardResponse, RecurringCandidate, RecurringCandidatesAPI, SplitBill, Subscription, SubscriptionsAPI, Transaction } from "@/app/lib/api";
 import { formatDate, formatDateRange, formatMoney, formatRupees, toLocalISO } from "@/app/lib/format";
+import { netCashflow, transactionName } from "@/app/lib/transaction-display";
 import { changeSentence, comparisonRange, DateRange, daysIn, isWithinOneMonth, percentChange, presetRange, wholeMonthOf } from "@/app/lib/period";
 import { downloadTransactionsCSV } from "@/app/lib/export-transactions";
 import { transactionHref } from "@/app/lib/transaction-links";
@@ -113,6 +114,8 @@ export default function DashboardHome() {
     const spent = summary?.total_spent || 0;
     const income = summary?.total_income || 0;
     const net = income - spent;
+    // P41: with no income logged, Net is just the spend with a minus sign.
+    const netShown = netCashflow(income, net);
     const compareRange = dashboard?.period.previous_start && dashboard.period.previous_end
         ? { start_date: dashboard.period.previous_start, end_date: dashboard.period.previous_end }
         : comparisonRange(range);
@@ -255,7 +258,7 @@ export default function DashboardHome() {
                                                     {reviewItems.slice(0, 3).map((item) => (
                                                         <button key={item.id} type="button" onClick={() => setSelectedTransaction(item)} className="-mx-2 flex w-[calc(100%+1rem)] items-center gap-3 rounded-xl px-2 py-2 text-left hover:bg-track">
                                                             <CategoryTile category={item.category} />
-                                                            <span className="min-w-0 flex-1"><span className="block truncate text-sm font-semibold">{item.merchant || item.title} · {formatMoney(item.amount)}</span><span className="block truncate text-[13px] text-warning">{!item.category || item.category.toLowerCase() === "uncategorized" ? "Needs a category" : "Needs an account"}{item.category_suggestions?.length ? <span className="text-muted"> · try {item.category_suggestions.join(", ")}</span> : null}</span></span>
+                                                            <span className="min-w-0 flex-1"><span className="block truncate text-sm font-semibold">{transactionName(item)} · {formatMoney(item.amount)}</span><span className="block truncate text-[13px] text-warning">{!item.category || item.category.toLowerCase() === "uncategorized" ? "Needs a category" : "Needs an account"}{item.category_suggestions?.length ? <span className="text-muted"> · try {item.category_suggestions.join(", ")}</span> : null}</span></span>
                                                             <span className="text-sm font-bold">Fix</span>
                                                         </button>
                                                     ))}
@@ -285,7 +288,7 @@ export default function DashboardHome() {
 
                         <StatStrip label="Period figures">
                             <Stat label="Received" value={formatRupees(income)} change={incomeChange} goodWhen="up" detail={income > 0 ? "vs period before" : "No income logged"} />
-                            <Stat label="Net" value={`${net < 0 ? "−" : "+"}${formatRupees(Math.abs(net))}`} tone={net < 0 ? "negative" : "positive"} detail={net < 0 ? "Spent more than received" : "Received more than spent"} />
+                            {netShown ? <Stat label="Net" value={`${netShown.negative ? "−" : "+"}${formatRupees(netShown.amount)}`} tone={netShown.negative ? "negative" : "positive"} detail={netShown.negative ? "Spent more than received" : "Received more than spent"} /> : <Stat label="Net" value="—" detail="Shows when there’s income" />}
                             <Stat text label="Top category" value={topCategory ? topCategory.category : "—"} detail={topCategory ? `${formatRupees(topCategory.amount)} · ${Math.round(topCategory.percentage)}% of spending` : undefined} />
                             <Stat text label="Paid most with" value={topAccount ? topAccount.account_name : "—"} detail={topAccount ? `${formatRupees(topAccount.amount)} · ${Math.round(topAccount.percentage)}%` : undefined} />
                         </StatStrip>
@@ -346,7 +349,7 @@ export default function DashboardHome() {
                                                 <button key={transaction.id} type="button" onClick={() => setSelectedTransaction(transaction)} className="flex w-full items-center gap-3 px-4 py-3 text-left hover:bg-track sm:px-5">
                                                     <CategoryTile category={transaction.category} />
                                                     <span className="min-w-0 flex-1">
-                                                        <span className="block truncate text-[15px] font-semibold">{transaction.merchant || transaction.title}</span>
+                                                        <span className="block truncate text-[15px] font-semibold">{transactionName(transaction)}</span>
                                                         <span className="block truncate text-[13px] text-muted">{transaction.category} · {transaction.account?.name || transaction.mode}</span>
                                                     </span>
                                                     <span className="shrink-0 text-right">

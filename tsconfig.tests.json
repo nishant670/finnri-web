@@ -20,6 +20,8 @@
     "app/lib/admin-proxy-headers.ts",
     "app/lib/admin-proxy-headers.test.ts",
     "app/lib/calculators.ts",
+    "app/lib/credit-requests.ts",
+    "app/lib/credit-requests.test.ts",
     "app/lib/calculators.test.ts",
     "app/lib/category-options.ts",
     "app/lib/category-options.test.ts",
@@ -54,6 +56,8 @@
     "app/lib/session-client.ts",
     "app/lib/session-client.test.ts",
     "app/lib/csp.ts",
-    "app/lib/csp.test.ts"
+    "app/lib/csp.test.ts",
+    "app/lib/transaction-display.ts",
+    "app/lib/transaction-display.test.ts"
   ]
 }

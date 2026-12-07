@@ -147,12 +147,35 @@ export interface SplitGroupMember {
     friend: SplitFriend;
 }
 
+/**
+ * One person in a group, named the way the reader names them. `friend_id` is
+ * the reader's own friend row (0 while the server has not linked one yet), and
+ * `is_viewer` marks the reader.
+ */
+export interface SplitGroupViewerMember {
+    slot: string;
+    friend_id: number;
+    name: string;
+    email?: string;
+    phone?: string;
+    is_viewer: boolean;
+}
+
 export interface SplitGroup {
     id: number;
     user_id: number;
     name: string;
     archived: boolean;
+    /**
+     * The owner's friend rows. Right only for the owner: for anyone who joined
+     * through an invite it lists them and leaves the owner out. Read people
+     * through `groupRoster` in `split-group-roster.ts`, not from here.
+     */
     members: SplitGroupMember[];
+    owner_name?: string;
+    /** "member" when the reader joined someone else's group. */
+    viewer_role?: "owner" | "member";
+    viewer_members?: SplitGroupViewerMember[] | null;
     created_at: string;
     updated_at: string;
 }

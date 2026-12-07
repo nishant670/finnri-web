@@ -3,6 +3,7 @@
 import React from "react";
 import { Equal, Plus, Trash2, Users } from "lucide-react";
 import { EntrySplitInput, SplitDirection, SplitFriend, SplitGroup } from "@/app/lib/api";
+import { groupSplitParticipants } from "@/app/lib/split-group-roster";
 
 const fieldClass = "h-11 w-full rounded-xl border border-border bg-card px-3 text-sm outline-none transition focus:border-accent/60 focus:ring-4 focus:ring-accent/10";
 
@@ -14,8 +15,11 @@ export default function InlineSplitEditor({ amount, friends, groups, value, onCh
     const chooseGroup = (raw: string) => {
         const groupID = raw ? Number(raw) : undefined;
         const group = groups.find((item) => item.id === groupID);
-        const share = group?.members?.length && amount ? Number((amount / (group.members.length + 1)).toFixed(2)) : 0;
-        onChange({ group_id: groupID, participants: group?.members?.map((member) => ({ friend_id: member.friend_id, share_amount: share, direction: "friend_owes_user" as SplitDirection })) || participants });
+        if (!group) { onChange({ group_id: undefined, participants }); return; }
+        // The group's people as this reader names them: someone who joined
+        // through an invite gets the owner in and themselves out.
+        const { friendIDs, share } = groupSplitParticipants(group, amount);
+        onChange({ group_id: groupID, participants: friendIDs.length ? friendIDs.map((friendID) => ({ friend_id: friendID, share_amount: share, direction: "friend_owes_user" as SplitDirection })) : participants });
     };
     const splitEqually = () => {
         const share = participants.length && amount ? Number((amount / (participants.length + 1)).toFixed(2)) : 0;

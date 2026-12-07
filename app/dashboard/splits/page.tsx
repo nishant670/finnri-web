@@ -8,6 +8,7 @@ import { apiErrorMessage, SplitActivityItem, SplitAPI, SplitBalance, SplitBill, 
 import { formatDate, formatMoney, formatRupees } from "@/app/lib/format";
 import { billNet, billPeople, byMonth, groupBalance, groupLedger, personLedger, settlementEffect, type LedgerEntry, type LedgerSettlement } from "@/app/lib/split-ledger";
 import { readJoinedGroupID, withoutJoinedGroup } from "@/app/lib/split-invite";
+import { groupPeopleLabel, groupRoster } from "@/app/lib/split-group-roster";
 import { cn } from "@/app/lib/utils";
 import { useToast } from "@/app/components/ui/Toast";
 import { PageSkeleton } from "@/app/components/ui/Skeleton";
@@ -218,7 +219,7 @@ export default function SplitsScreen() {
                 {selectedPerson ? <Monogram name={selectedPerson.friend.name} className="h-11 w-11 text-base" /> : <span className="grid h-11 w-11 place-items-center rounded-[12px] bg-track text-muted"><Users className="h-5 w-5" /></span>}
                 <div className="min-w-[10rem] flex-1">
                     <h2 className="truncate text-lg font-bold">{selectedPerson ? selectedPerson.friend.name : selectedGroup!.name}</h2>
-                    <p className="truncate text-sm text-muted">{selectedPerson ? balanceWords(selectedPerson.net_balance) : `${selectedGroup!.members.map((member) => member.friend.name).join(", ")} and you`}</p>
+                    <p className="truncate text-sm text-muted">{selectedPerson ? balanceWords(selectedPerson.net_balance) : groupPeopleLabel(selectedGroup!)}</p>
                 </div>
                 {selectedPerson && Math.round(selectedPerson.net_balance) !== 0 && <button type="button" onClick={() => setSettleWith({ friend: selectedPerson.friend, balance: selectedPerson.net_balance })} className={cn(buttonSecondary, "max-sm:w-full")}><HandCoins className="h-4 w-4" /> Record a payment</button>}
                 {selectedGroup && <p className="text-sm text-muted">From its bills <Balance amount={groupBalance(selectedGroup.id, bills)} className="ml-1 text-[15px]" /></p>}
@@ -302,7 +303,7 @@ export default function SplitsScreen() {
                                         ) : <EmptyPanel title="No one to split with yet" body="Add friends and split bills in the Finnri app; balances show here." />
                                     ) : groupRows.length ? (
                                         <Panel className="divide-y divide-border overflow-hidden">
-                                            {groupRows.map(({ group, balance }) => <ListRow key={group.id} selected={effective?.kind === "group" && effective.id === group.id} onSelect={() => select({ kind: "group", id: group.id })} leading={<span className="grid h-9 w-9 shrink-0 place-items-center rounded-[10px] bg-track text-muted"><Users className="h-[18px] w-[18px]" strokeWidth={1.8} /></span>} title={group.name} sub={`${group.members.length + 1} people · ${bills.filter((bill) => bill.group_id === group.id).length} bills`} amount={balance} />)}
+                                            {groupRows.map(({ group, balance }) => <ListRow key={group.id} selected={effective?.kind === "group" && effective.id === group.id} onSelect={() => select({ kind: "group", id: group.id })} leading={<span className="grid h-9 w-9 shrink-0 place-items-center rounded-[10px] bg-track text-muted"><Users className="h-[18px] w-[18px]" strokeWidth={1.8} /></span>} title={group.name} sub={`${groupRoster(group).size} people · ${bills.filter((bill) => bill.group_id === group.id).length} bills`} amount={balance} />)}
                                         </Panel>
                                     ) : <EmptyPanel title="No groups yet" body="Groups you create in the Finnri app show here with what’s owed in each." />}
                                 </div>
@@ -310,7 +311,7 @@ export default function SplitsScreen() {
                             </div>
                         )}
 
-                        <p className="text-[13px] text-muted">Balances come from the split bills and payments you record. Finnri never moves money. Add friends, groups and bills in the Finnri app.</p>
+                        <p className="text-[13px] text-muted">Balances come from the split bills and payments you record. Finnri never moves money. To add a shared bill, add it under Transactions and turn on “Split this expense”.</p>
                     </>
                 )}
             </div>

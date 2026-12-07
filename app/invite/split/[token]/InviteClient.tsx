@@ -8,7 +8,7 @@ import { ArrowRight, ExternalLink, Loader2, RefreshCw, Users } from "lucide-reac
 import { useAuth } from "@/app/context/AuthContext";
 import { apiErrorMessage, isApiUnreachable, SplitAPI, type SplitInvitePreview } from "@/app/lib/api";
 import { rememberAuthReturnTo } from "@/app/lib/auth-return";
-import { androidInviteIntentURL, joinedGroupPath, playStoreInviteURL } from "@/app/lib/split-invite";
+import { androidInviteIntentURL, invitePlatform, joinedGroupPath, playStoreInviteURL, type InvitePlatform } from "@/app/lib/split-invite";
 import { PLAY_STORE_LISTED, PLAY_STORE_URL } from "@/app/lib/site";
 
 /**
@@ -33,15 +33,16 @@ export default function InviteClient({ token }: { token: string }) {
     const [phase, setPhase] = useState<Phase>({ name: "loading" });
     const [accepting, setAccepting] = useState(false);
     const [acceptError, setAcceptError] = useState("");
-    const deepLink = `finnri://invite/split/${encodeURIComponent(token)}`;
     // Read after mount so the server render and the first client render agree.
-    const [isAndroid, setIsAndroid] = useState(false);
-    useEffect(() => { setIsAndroid(/Android/i.test(navigator.userAgent)); }, []);
-    // On Android the open button is an intent: the app if it is installed,
-    // otherwise the Play Store with this invite riding along, so the app opens
-    // straight to it after installing. Elsewhere it stays the plain scheme.
-    const androidIntent = PLAY_STORE_LISTED && isAndroid ? androidInviteIntentURL(PLAY_STORE_URL, token) : null;
-    const openAppHref = androidIntent ?? deepLink;
+    const [platform, setPlatform] = useState<InvitePlatform>("other");
+    useEffect(() => { setPlatform(invitePlatform(navigator.userAgent, navigator.maxTouchPoints)); }, []);
+    // Android is app-first: one intent link opens the app if it is installed,
+    // and otherwise the Play Store with this invite riding along, so the app
+    // opens straight into the group after installing and signing in. Anywhere
+    // else there is no app to open — no iPhone build, and `finnri://` on a
+    // laptop is an error page — so the web is the way in, and the only button.
+    const androidIntent = PLAY_STORE_LISTED && platform === "android" ? androidInviteIntentURL(PLAY_STORE_URL, token) : null;
+    const appFirst = androidIntent !== null;
 
     const load = useCallback(async () => {
         setPhase({ name: "loading" });
@@ -120,19 +121,25 @@ export default function InviteClient({ token }: { token: string }) {
 
                     {acceptError && <p role="alert" className="mt-5 rounded-2xl bg-negative/10 p-4 text-sm font-semibold text-negative">{acceptError}</p>}
 
-                    {phase.name === "ready" && (
+                    {phase.name === "ready" && (appFirst ? (
                         <div className="mt-8 grid gap-3">
-                            <a href={openAppHref} className="inline-flex min-h-14 items-center justify-center gap-2 rounded-full bg-accent px-6 font-bold text-on-accent">Open in the Finnri app <ExternalLink className="h-4 w-4" /></a>
-                            <button disabled={accepting || authLoading} onClick={() => void continueOnWeb()} className="inline-flex min-h-14 items-center justify-center gap-2 rounded-full border border-border px-6 font-bold disabled:opacity-60">{accepting ? <Loader2 className="h-5 w-5 animate-spin" /> : isSignedIn ? "Join on the web" : "Sign in and continue on the web"}<ArrowRight className="h-4 w-4" /></button>
+                            <a href={androidIntent} className="inline-flex min-h-14 items-center justify-center gap-2 rounded-full bg-accent px-6 font-bold text-on-accent">Join in the Finnri app <ExternalLink className="h-4 w-4" /></a>
+                            <p className="text-sm leading-6 text-muted">No app yet? This takes you to Google Play. Install, sign in, and Finnri opens this group.</p>
+                            <button disabled={accepting || authLoading} onClick={() => void continueOnWeb()} className="inline-flex min-h-12 items-center justify-center gap-2 rounded-full px-6 text-sm font-bold text-eyebrow hover:underline disabled:opacity-60">{accepting ? <Loader2 className="h-5 w-5 animate-spin" /> : "Continue on the web instead"}</button>
                         </div>
-                    )}
+                    ) : (
+                        <div className="mt-8 grid gap-3">
+                            <button disabled={accepting || authLoading} onClick={() => void continueOnWeb()} className="inline-flex min-h-14 items-center justify-center gap-2 rounded-full bg-accent px-6 font-bold text-on-accent disabled:opacity-60">{accepting ? <Loader2 className="h-5 w-5 animate-spin" /> : isSignedIn ? "Join on the web" : "Sign in and join on the web"}<ArrowRight className="h-4 w-4" /></button>
+                            <p className="text-sm leading-6 text-muted">No app needed. See the group&apos;s expenses, add your own and settle up from any browser.</p>
+                        </div>
+                    ))}
 
                     {phase.name === "unreachable" && (
                         <div className="mt-8 grid gap-3">
                             <button onClick={() => void load()} className="inline-flex min-h-14 items-center justify-center gap-2 rounded-full bg-accent px-6 font-bold text-on-accent">Try again <RefreshCw className="h-4 w-4" /></button>
                             {/* Worth offering even without a preview: the app holds the
                                 token and can resolve the invite on its own network. */}
-                            <a href={openAppHref} className="inline-flex min-h-14 items-center justify-center gap-2 rounded-full border border-border px-6 font-bold">Open in the Finnri app <ExternalLink className="h-4 w-4" /></a>
+                            {appFirst && <a href={androidIntent} className="inline-flex min-h-14 items-center justify-center gap-2 rounded-full border border-border px-6 font-bold">Open in the Finnri app <ExternalLink className="h-4 w-4" /></a>}
                         </div>
                     )}
 
@@ -146,7 +153,10 @@ export default function InviteClient({ token }: { token: string }) {
                         invite, this page is still the first thing a stranger has ever
                         seen of Finnri, and it used to hide the only route into the
                         product behind a successful preview fetch. */}
-                    {phase.name !== "loading" && (PLAY_STORE_LISTED ? (
+                    {/* Android already has the app as its main button, and an iPhone
+                        cannot install it, so this is for a laptop: the reader may
+                        well have an Android phone. */}
+                    {phase.name !== "loading" && !appFirst && platform !== "ios" && (PLAY_STORE_LISTED ? (
                         <a href={phase.name === "unavailable" ? PLAY_STORE_URL : playStoreInviteURL(PLAY_STORE_URL, token)} target="_blank" rel="noreferrer" className="mt-5 inline-flex min-h-12 items-center justify-center text-sm font-bold text-eyebrow hover:underline">Get Finnri on Google Play</a>
                     ) : (
                         <Link href="/login" className="mt-5 inline-flex min-h-12 items-center justify-center text-sm font-bold text-eyebrow hover:underline">Use Finnri on the web</Link>

@@ -36,19 +36,27 @@ test("a member's group expense is split with their own friend rows", () => {
     const split = groupSplitParticipants(memberView, 3000);
     assert.deepEqual(split.friendIDs, [40, 41]);
     assert.equal(split.share, 1000);
-    assert.equal(split.missing, 0);
+    assert.deepEqual(split.missing, []);
 });
 
 test("without viewer_members the owner's members are the roster", () => {
     const legacy = { members: ownerView.members };
     assert.equal(groupPeopleLabel(legacy), "Rohan, Kabir and you");
-    assert.deepEqual(groupSplitParticipants(legacy, 900), { friendIDs: [11, 12], share: 300, missing: 0 });
+    assert.deepEqual(groupSplitParticipants(legacy, 900), { friendIDs: [11, 12], share: 300, missing: [], resolved: true });
 });
 
-test("someone not linked yet is named but left off the split", () => {
+test("someone not linked yet is named, left off the split, and not charged to the payer", () => {
     const unlinked = { viewer_members: [memberView.viewer_members[0], memberView.viewer_members[1], { ...memberView.viewer_members[2], friend_id: 0 }] };
     assert.equal(groupPeopleLabel(unlinked), "Nishant, Kabir and you");
-    assert.deepEqual(groupSplitParticipants(unlinked, 300), { friendIDs: [40], share: 100, missing: 1 });
+    // Split between the two people actually on the bill, not by the group of three.
+    assert.deepEqual(groupSplitParticipants(unlinked, 300), { friendIDs: [40], share: 150, missing: ["Kabir"], resolved: true });
+});
+
+test("a member without viewer_members never gets the owner's list", () => {
+    const placeless = { viewer_role: "member", members: ownerView.members };
+    assert.equal(groupPeopleLabel(placeless), "You and 2 others");
+    assert.equal(groupRoster(placeless).size, 3);
+    assert.deepEqual(groupSplitParticipants(placeless, 300), { friendIDs: [], share: 0, missing: [], resolved: false });
 });
 
 test("a group of one is just you", () => {

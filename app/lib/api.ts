@@ -173,6 +173,8 @@ export interface SplitGroup {
      */
     members: SplitGroupMember[];
     owner_name?: string;
+    /** "member" when the reader joined someone else's group. */
+    viewer_role?: "owner" | "member";
     viewer_members?: SplitGroupViewerMember[] | null;
     created_at: string;
     updated_at: string;

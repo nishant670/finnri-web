@@ -124,8 +124,8 @@ export default function InviteClient({ token }: { token: string }) {
                     {phase.name === "ready" && (appFirst ? (
                         <div className="mt-8 grid gap-3">
                             <a href={androidIntent} className="inline-flex min-h-14 items-center justify-center gap-2 rounded-full bg-accent px-6 font-bold text-on-accent">Join in the Finnri app <ExternalLink className="h-4 w-4" /></a>
-                            <p className="text-sm leading-6 text-muted">No app yet? This takes you to Google Play. Install, sign in, and Finnri opens this group.</p>
-                            <button disabled={accepting || authLoading} onClick={() => void continueOnWeb()} className="inline-flex min-h-12 items-center justify-center gap-2 rounded-full px-6 text-sm font-bold text-eyebrow hover:underline disabled:opacity-60">{accepting ? <Loader2 className="h-5 w-5 animate-spin" /> : "Continue on the web instead"}</button>
+                            <p className="text-sm leading-6 text-muted">No app yet? This takes you to Google Play. Install and sign in, and Finnri asks you to join this group.</p>
+                            <button disabled={accepting || authLoading} onClick={() => void continueOnWeb()} className="inline-flex min-h-12 items-center justify-center gap-2 rounded-full px-6 text-sm font-bold text-eyebrow hover:underline disabled:opacity-60">{accepting ? <Loader2 className="h-5 w-5 animate-spin" /> : isSignedIn ? "Join on the web instead" : "Sign in and continue on the web instead"}</button>
                         </div>
                     ) : (
                         <div className="mt-8 grid gap-3">
@@ -153,10 +153,11 @@ export default function InviteClient({ token }: { token: string }) {
                         invite, this page is still the first thing a stranger has ever
                         seen of Finnri, and it used to hide the only route into the
                         product behind a successful preview fetch. */}
-                    {/* Android already has the app as its main button, and an iPhone
-                        cannot install it, so this is for a laptop: the reader may
-                        well have an Android phone. */}
-                    {phase.name !== "loading" && !appFirst && platform !== "ios" && (PLAY_STORE_LISTED ? (
+                    {/* Kept for every outcome but one: a ready invite already leads
+                        with the app on Android and with the web on an iPhone, so
+                        there it would only repeat the main button. An iPhone cannot
+                        install the Android app, so it gets the web link instead. */}
+                    {phase.name !== "loading" && !(phase.name === "ready" && (appFirst || platform === "ios")) && (PLAY_STORE_LISTED && platform !== "ios" ? (
                         <a href={phase.name === "unavailable" ? PLAY_STORE_URL : playStoreInviteURL(PLAY_STORE_URL, token)} target="_blank" rel="noreferrer" className="mt-5 inline-flex min-h-12 items-center justify-center text-sm font-bold text-eyebrow hover:underline">Get Finnri on Google Play</a>
                     ) : (
                         <Link href="/login" className="mt-5 inline-flex min-h-12 items-center justify-center text-sm font-bold text-eyebrow hover:underline">Use Finnri on the web</Link>

@@ -63,3 +63,17 @@ export function androidInviteIntentURL(playStoreURL: string, token: string): str
     const fallback = encodeURIComponent(playStoreInviteURL(playStoreURL, token));
     return `intent://invite/split/${encodeURIComponent(token)}#Intent;scheme=finnri;package=${pkg};S.browser_fallback_url=${fallback};end`;
 }
+
+export type InvitePlatform = "android" | "ios" | "other";
+
+/**
+ * Which way into a group the invite page leads with. Android gets the app
+ * (installed or from Play); iPhone, iPad and everything else get the web.
+ * iPadOS reports itself as a Mac, so a Mac with a touch screen counts as iOS.
+ */
+export function invitePlatform(userAgent: string, maxTouchPoints = 0): InvitePlatform {
+    if (/Android/i.test(userAgent)) return "android";
+    if (/iPhone|iPad|iPod/i.test(userAgent)) return "ios";
+    if (/Macintosh/i.test(userAgent) && maxTouchPoints > 1) return "ios";
+    return "other";
+}

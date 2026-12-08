@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { androidInviteIntentURL, joinedGroupPath, playStoreInviteURL, readJoinedGroupID, withoutJoinedGroup } from "./split-invite";
+import { androidInviteIntentURL, invitePlatform, joinedGroupPath, playStoreInviteURL, readJoinedGroupID, withoutJoinedGroup } from "./split-invite";
 
 test("a join lands on the Groups section carrying the group id", () => {
     assert.equal(joinedGroupPath(42), "/dashboard/splits?joined=42#groups");
@@ -48,4 +48,12 @@ test("the Android intent opens the app, or the Play Store with the invite", () =
 
 test("a Play link with no package gives no intent", () => {
     assert.equal(androidInviteIntentURL("https://play.google.com/store", TOKEN), null);
+});
+
+test("invite platform: Android leads with the app, everything else with the web", () => {
+    assert.equal(invitePlatform("Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 Chrome/131 Mobile Safari/537.36"), "android");
+    assert.equal(invitePlatform("Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 Version/18.1 Mobile/15E148 Safari/604.1"), "ios");
+    assert.equal(invitePlatform("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 Version/18.1 Safari/605.1.15", 5), "ios");
+    assert.equal(invitePlatform("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 Chrome/131 Safari/537.36", 0), "other");
+    assert.equal(invitePlatform("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131 Safari/537.36"), "other");
 });

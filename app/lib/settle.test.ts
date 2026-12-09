@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { buildUpiURL, claimedLine, noUpiLine, payNudgeLine, settleDate, settledLine, settleFailure, settleHeading, settleMoney, sourceFootnote, upiAmount } from "./settle";
+import { buildUpiURL, itemsTotalNote, claimedLine, noUpiLine, payNudgeLine, settleDate, settledLine, settleFailure, settleHeading, settleMoney, sourceFootnote, upiAmount } from "./settle";
 
 test("settle money uses Indian grouping and always two paise digits", () => {
     assert.equal(settleMoney("1500.00"), "₹1,500");
@@ -59,4 +59,11 @@ test("only the server's verdict marks a link gone", () => {
     assert.equal(settleFailure(409), "settled");
     assert.equal(settleFailure(422), "invalid");
     for (const status of [undefined, 500, 502, 503, 400]) assert.equal(settleFailure(status), "retry", String(status));
+});
+
+test("itemsTotalNote explains a total the list doesn't add up to", () => {
+    const items = [{ title: "Dinner", date: "2026-12-03", share: 300 }, { title: "Villa", date: "2026-12-01", share: "1200.00" }];
+    assert.equal(itemsTotalNote({ amount: 1500, items }), null);
+    assert.match(itemsTotalNote({ amount: 200, items }) ?? "", /payments already made/);
+    assert.equal(itemsTotalNote({ amount: 200, items: [] }), null);
 });

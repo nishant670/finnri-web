@@ -12,16 +12,16 @@ import { formatDate, formatMoney } from "./format";
 export interface SettleItem {
     title: string;
     date: string;
-    share: string;
+    share: string | number;
     group_name?: string;
 }
 
-/** `GET /v1/split/share/:token`. Money values are rupee strings, "1500.00". */
+/** `GET /v1/split/share/:token`. Money values are rupees; the API sends JSON numbers (1500), older code strings ("1500.00"). */
 export interface SettlePage {
     state: "open" | "settled";
     owner_name: string;
     friend_name: string;
-    amount: string;
+    amount: string | number;
     currency: string;
     upi_id?: string;
     items: SettleItem[];
@@ -46,6 +46,18 @@ export function settleMoney(value: string | number | null | undefined): string {
     const paise = Math.round(amount * 100);
     if (paise % 100 === 0) return formatMoney(paise / 100);
     return new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR", minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(paise / 100);
+}
+
+/**
+ * The list is recent expenses only; the total also nets payments already made
+ * and money in groups the friend shares. When the two disagree the page says
+ * why, rather than showing a total its own list can't add up to.
+ */
+export function itemsTotalNote(page: Pick<SettlePage, "amount" | "items">): string | null {
+    if (page.items.length === 0) return null;
+    const listed = page.items.reduce((sum, item) => sum + Math.round(toAmount(item.share) * 100), 0);
+    if (listed === Math.round(toAmount(page.amount) * 100)) return null;
+    return "The total also counts payments already made and other shared costs.";
 }
 
 /** "1 Dec" (with the year when it is not this year). */

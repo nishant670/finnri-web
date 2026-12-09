@@ -7,6 +7,7 @@ import { Check, Copy, Loader2, RefreshCw } from "lucide-react";
 import BrandMark from "@/app/components/ui/BrandMark";
 import { isApiUnreachable, SettleAPI } from "@/app/lib/api";
 import {
+    itemsTotalNote,
     buildUpiURL,
     claimedLine,
     GONE_LINE,
@@ -145,6 +146,7 @@ export default function SettleClient({ token }: { token: string }) {
                                             </li>
                                         ))}
                                     </ul>
+                                    {itemsTotalNote(phase.page) ? <p className="mt-1 text-xs text-muted">{itemsTotalNote(phase.page)}</p> : null}
                                 </div>
                             )}
                             <p className="mt-3 text-xs text-muted">{sourceFootnote(phase.page)}</p>

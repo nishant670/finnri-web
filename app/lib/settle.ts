@@ -143,13 +143,17 @@ export function sourceFootnote(page: Pick<SettlePage, "owner_name">): string {
  * 502 — is "retry": no verdict at all, so the page must not say the link is
  * dead.
  */
-export type SettleFailure = "gone" | "settled" | "invalid" | "retry";
+export type SettleFailure = "gone" | "settled" | "invalid" | "told" | "retry";
 
 export function settleFailure(status: number | undefined, code?: unknown): SettleFailure {
     if (status === 404 || status === 410) return "gone";
     if (status === 409 || code === "share_already_settled") return "settled";
     if (status === 422) return "invalid";
+    // Three "I've paid" taps already today: the friend has been told.
+    if (code === "too_many_claims") return "told";
     return "retry";
 }
+
+export const TOLD_LINE = "You've already told them today. They'll see it when they next open Finnri.";
 
 export const GONE_LINE = "This link has expired or was turned off. Ask your friend for a new one.";

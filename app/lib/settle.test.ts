@@ -67,3 +67,8 @@ test("itemsTotalNote explains a total the list doesn't add up to", () => {
     assert.match(itemsTotalNote({ amount: 200, items }) ?? "", /payments already made/);
     assert.equal(itemsTotalNote({ amount: 200, items: [] }), null);
 });
+
+test("settleFailure: a fourth I've paid in a day is 'told', not a connection error", () => {
+    assert.equal(settleFailure(429, "too_many_claims"), "told");
+    assert.equal(settleFailure(429, "rate_limited"), "retry");
+});

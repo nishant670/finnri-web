@@ -11,6 +11,7 @@ import {
     buildUpiURL,
     claimedLine,
     GONE_LINE,
+    TOLD_LINE,
     noUpiLine,
     payNudgeLine,
     settleDate,
@@ -88,6 +89,7 @@ export default function SettleClient({ token }: { token: string }) {
             const failure = settleFailure(failureStatus(error), failureCode(error));
             if (failure === "gone") setPhase({ name: "gone" });
             else if (failure === "settled") setPhase({ name: "settled", page: phase.page });
+            else if (failure === "told") setClaimError(TOLD_LINE);
             else setClaimError("That didn't go through. Check your connection and try again.");
         } finally {
             setClaiming(false);

@@ -60,6 +60,8 @@
     "app/lib/csp.ts",
     "app/lib/csp.test.ts",
     "app/lib/transaction-display.ts",
-    "app/lib/transaction-display.test.ts"
+    "app/lib/transaction-display.test.ts",
+    "app/lib/settle.ts",
+    "app/lib/settle.test.ts"
   ]
 }

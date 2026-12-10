@@ -52,3 +52,55 @@ export function creditCardPosition(outstanding: number | null | undefined) {
         ? { label: "In credit", displayAmount: Math.abs(amount), owedAmount: 0 }
         : { label: "Outstanding", displayAmount: amount, owedAmount: amount };
 }
+
+/** The parts of an account the totals below read. */
+type AccountForTotals = {
+    id?: number;
+    type: AccountType;
+    balance: number;
+    linked_account_id?: number | null;
+    summary?: { running_balance?: number; entries_total?: number };
+};
+
+/**
+ * A debit card or UPI account that pays from a bank account
+ * (`linked_account_id`, finnri-api#154). It holds no money of its own: its
+ * spends come off the bank account's balance, which the API already counts.
+ * Absent from an API without linking, so nothing is linked there.
+ */
+export const isLinkedAccount = (account: Pick<AccountForTotals, "linked_account_id">) =>
+    typeof account.linked_account_id === "number" && account.linked_account_id > 0;
+
+/**
+ * The "Cash & bank" tile: the balance of every account that holds money and
+ * has one, and how many hold money with entries but no opening balance.
+ * A linked debit card or UPI account is neither: it has no balance on
+ * purpose, and its stored figure must not be added beside its bank's.
+ */
+export function assetTotals<T extends AccountForTotals>(accounts: T[]) {
+    const assets = accounts.filter((account) => account.type !== "credit_card");
+    const holding = assets.filter((account) => !isLinkedAccount(account));
+    // Activity counts the account's own entries and those of the ways to pay
+    // linked to it: a bank spent from only by its debit card has entries too.
+    const hasActivity = (account: T) =>
+        Boolean(account.summary?.entries_total) ||
+        (account.id !== undefined &&
+            accounts.some((way) => way.linked_account_id === account.id && Boolean(way.summary?.entries_total)));
+    // An account with activity but no opening balance has no balance to add.
+    const knownBalance = holding.reduce(
+        (sum, account) => sum + (account.summary?.running_balance ?? (hasActivity(account) ? 0 : account.balance)),
+        0,
+    );
+    const withoutBaseline = holding.filter(
+        (account) => account.summary?.running_balance === undefined && hasActivity(account),
+    ).length;
+    return { assets, knownBalance, withoutBaseline, holdingCount: holding.length };
+}
+
+/**
+ * The icon tint for an account: its colour when it is one. The app now
+ * stores a drawn "Look" in the same field ("look:tint", finnri-app#216),
+ * which is not a colour; that falls back to the muted default.
+ */
+export const accountTint = (color: string | null | undefined) =>
+    color && /^#[0-9a-f]{3,8}$/i.test(color.trim()) ? color.trim() : undefined;

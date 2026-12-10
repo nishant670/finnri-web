@@ -5,7 +5,7 @@ import Link from "next/link";
 import { Banknote, Building2, ChevronRight, CreditCard, ShieldCheck, Smartphone, WalletCards } from "lucide-react";
 import { EmptyPanel, ErrorNotice, PageHeader, Panel, SectionTitle, Stat } from "@/app/components/dashboard/kit";
 import { Account, AccountsAPI, apiErrorMessage } from "@/app/lib/api";
-import { ACCOUNT_TYPES, creditCardPosition } from "@/app/lib/accounts";
+import { ACCOUNT_TYPES, accountTint, assetTotals, creditCardPosition, isLinkedAccount } from "@/app/lib/accounts";
 import { formatDate, formatMoney, formatRupees, toLocalISO } from "@/app/lib/format";
 import { transactionHref } from "@/app/lib/transaction-links";
 import { cn } from "@/app/lib/utils";
@@ -31,7 +31,7 @@ function nextDueDate(dueDay: number) {
     return thisMonth >= new Date(today.getFullYear(), today.getMonth(), today.getDate()) ? thisMonth : clamp(today.getFullYear(), today.getMonth() + 1);
 }
 
-function AccountRow({ account, share, href }: { account: Account; share: number; href: string }) {
+function AccountRow({ account, share, href, paysFrom }: { account: Account; share: number; href: string; paysFrom?: string }) {
     const summary = account.summary;
     const isCard = account.type === "credit_card";
     const outstanding = summary?.outstanding ?? summary?.limit?.outstanding ?? account.balance;
@@ -39,11 +39,11 @@ function AccountRow({ account, share, href }: { account: Account; share: number;
     const utilisation = summary?.limit?.utilisation_pct ?? summary?.credit_utilisation;
     const due = isCard ? nextDueDate(account.due_day) : null;
     const balance = summary?.running_balance;
-    const meta = [account.provider, account.identifier ? (isCard || account.type === "bank" ? `•• ${account.identifier.slice(-4)}` : account.identifier) : ""].filter(Boolean).join(" · ") || typeLabel(account.type);
+    const meta = paysFrom ? `Pays from ${paysFrom}` : [account.provider, account.identifier ? (isCard || account.type === "bank" ? `•• ${account.identifier.slice(-4)}` : account.identifier) : ""].filter(Boolean).join(" · ") || typeLabel(account.type);
 
     return (
         <Link href={href} className="grid grid-cols-[40px_minmax(0,1fr)_auto] items-center gap-3 px-4 py-3.5 transition-colors hover:bg-track sm:px-5 md:grid-cols-[40px_minmax(0,1.3fr)_minmax(0,1fr)_minmax(0,1fr)_7.5rem] md:gap-5">
-            <span className="grid h-10 w-10 place-items-center rounded-[11px] bg-track text-muted" style={{ color: account.color || undefined }}><AccountIcon type={account.type} /></span>
+            <span className="grid h-10 w-10 place-items-center rounded-[11px] bg-track text-muted" style={{ color: accountTint(account.color) }}><AccountIcon type={account.type} /></span>
             <span className="min-w-0">
                 <span className="flex items-center gap-2"><span className="truncate text-[15px] font-semibold">{account.name}</span>{account.is_default && <span className="shrink-0 rounded-full bg-selected px-2 py-0.5 text-[11px] font-bold">Default</span>}</span>
                 <span className="block truncate text-[13px] text-muted">{meta}</span>
@@ -110,11 +110,11 @@ export default function AccountsScreen() {
         start.setDate(1);
         return { start_date: toLocalISO(start), end_date: toLocalISO() };
     }, []);
-    const assetAccounts = accounts.filter((account) => account.type !== "credit_card");
     const cardAccounts = accounts.filter((account) => account.type === "credit_card");
-    // An account with entries but no opening balance has no balance to add.
-    const knownAssetBalance = assetAccounts.reduce((sum, account) => sum + (account.summary?.running_balance ?? (account.summary?.entries_total ? 0 : account.balance)), 0);
-    const withoutBaseline = assetAccounts.filter((account) => account.summary?.entries_total && account.summary.running_balance === undefined).length;
+    // A linked debit card or UPI account holds nothing of its own: its bank
+    // account's balance already counts its spends (assetTotals).
+    const { assets: assetAccounts, knownBalance: knownAssetBalance, withoutBaseline, holdingCount } = assetTotals(accounts);
+    const nameOf = (id: number | null | undefined) => accounts.find((account) => account.id === id)?.name;
     const cardsOwed = cardAccounts.reduce((sum, account) => sum + creditCardPosition(account.summary?.outstanding ?? account.balance).owedAmount, 0);
     const spentThisMonth = accounts.reduce((sum, account) => sum + (account.summary?.spent_this_month ?? 0), 0);
     const topSpend = Math.max(1, ...accounts.map((account) => account.summary?.spent_this_month ?? 0));
@@ -124,7 +124,7 @@ export default function AccountsScreen() {
             <SectionTitle title={title} detail={`${list.length}`} />
             <Panel className="divide-y divide-border overflow-hidden">
                 {[...list].sort((a, b) => (b.summary?.spent_this_month ?? 0) - (a.summary?.spent_this_month ?? 0)).map((account) => (
-                    <AccountRow key={account.id} account={account} share={(account.summary?.spent_this_month ?? 0) / topSpend} href={transactionHref({ account_id: account.id, ...monthRange })} />
+                    <AccountRow key={account.id} account={account} share={(account.summary?.spent_this_month ?? 0) / topSpend} href={transactionHref({ account_id: account.id, ...monthRange })} paysFrom={isLinkedAccount(account) ? nameOf(account.linked_account_id) : undefined} />
                 ))}
             </Panel>
         </section>
@@ -140,7 +140,7 @@ export default function AccountsScreen() {
             ) : (
                 <>
                     <section aria-label="Account totals" className="grid grid-cols-2 overflow-hidden rounded-2xl border border-border bg-card lg:grid-cols-3 [&>*]:border-border max-lg:[&>*:last-child]:col-span-2 max-lg:[&>*:last-child]:border-t max-lg:[&>*:first-child]:border-r lg:[&>*:not(:last-child)]:border-r">
-                        <Stat label="Cash & bank" value={formatRupees(knownAssetBalance)} detail={withoutBaseline ? `${withoutBaseline} without an opening balance` : `${assetAccounts.length} account${assetAccounts.length === 1 ? "" : "s"}`} />
+                        <Stat label="Cash & bank" value={formatRupees(knownAssetBalance)} detail={withoutBaseline ? `${withoutBaseline} without an opening balance` : `${holdingCount} account${holdingCount === 1 ? "" : "s"}`} />
                         <Stat label="Card dues" value={formatRupees(cardsOwed)} detail={`${cardAccounts.length} card${cardAccounts.length === 1 ? "" : "s"}`} />
                         <Stat label="Spent this month" value={formatRupees(spentThisMonth)} detail="Across all accounts" />
                     </section>

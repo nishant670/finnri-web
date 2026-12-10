@@ -37,6 +37,8 @@ export interface Account {
     is_default: boolean;
     created_at: string;
     updated_at: string;
+    /** The bank account a debit card or UPI account pays from; absent on an API without linking. */
+    linked_account_id?: number | null;
     summary?: AccountSummary;
 }
 

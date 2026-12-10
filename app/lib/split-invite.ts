@@ -50,18 +50,35 @@ export function playStoreInviteURL(playStoreURL: string, token: string): string 
 }
 
 /**
+ * The custom scheme each Android build registers. Finnri Preview, the staging
+ * build, registers its own so it never answers the Play app's links.
+ */
+const APP_SCHEMES: Record<string, string> = {
+    "com.finnri.app": "finnri",
+    "com.finnri.app.preview": "finnri-preview",
+};
+
+const PACKAGE_PATTERN = /^[A-Za-z0-9_.]+$/;
+
+/**
  * An Android intent link to the invite: Chrome opens the app when it is
  * installed, and otherwise goes to the Play Store carrying the invite.
  *
  * `finnri://` alone does nothing at all on a phone without the app, which is
  * everyone this page is for: App Links already send people who have the app
  * straight into it. Returns null when the Play link names no package.
+ *
+ * `appPackage` names the build to open when it is not the Play listing's. The
+ * staging site sets it to Finnri Preview: an invite written on staging exists
+ * only in the staging database, so the Play app (which talks to production)
+ * could only answer "invite not found". The fallback stays the Play listing.
  */
-export function androidInviteIntentURL(playStoreURL: string, token: string): string | null {
-    const pkg = new URL(playStoreURL).searchParams.get("id");
-    if (!pkg || !/^[A-Za-z0-9_.]+$/.test(pkg)) return null;
+export function androidInviteIntentURL(playStoreURL: string, token: string, appPackage?: string | null): string | null {
+    const pkg = appPackage?.trim() || new URL(playStoreURL).searchParams.get("id");
+    if (!pkg || !PACKAGE_PATTERN.test(pkg)) return null;
+    const scheme = APP_SCHEMES[pkg] ?? pkg;
     const fallback = encodeURIComponent(playStoreInviteURL(playStoreURL, token));
-    return `intent://invite/split/${encodeURIComponent(token)}#Intent;scheme=finnri;package=${pkg};S.browser_fallback_url=${fallback};end`;
+    return `intent://invite/split/${encodeURIComponent(token)}#Intent;scheme=${scheme};package=${pkg};S.browser_fallback_url=${fallback};end`;
 }
 
 export type InvitePlatform = "android" | "ios" | "other";

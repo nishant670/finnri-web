@@ -23,6 +23,7 @@ import { PAYMENT_MODES, PaymentMode, paymentModeForAccountType, resolvePaymentMo
 import { categoryOptionsFor, loadCategories } from "@/app/lib/categories";
 import { formatMoney, toApiTime, toLocalISO } from "@/app/lib/format";
 import InlineSplitEditor from "@/app/components/dashboard/InlineSplitEditor";
+import { groupSplitParticipants } from "@/app/lib/split-group-roster";
 import AddDetailChips, { type AddDetailOption } from "@/app/components/ui/AddDetailChips";
 import Paywall from "@/app/components/Paywall";
 import Dialog from "@/app/components/ui/Dialog";
@@ -73,6 +74,12 @@ interface AddTransactionModalProps {
     transaction?: Transaction | null;
     linkedSplitBill?: SplitBill | null;
     splitDataAvailable?: boolean;
+    /**
+     * A new transaction that starts as a bill in this split group: opened from
+     * a group's "Add a bill". The split is on, the group chosen and its people
+     * filled in, as picking the group in the split card does.
+     */
+    splitGroupID?: number | null;
     onSaved?: (transaction: Transaction) => void | Promise<void>;
 }
 
@@ -89,7 +96,7 @@ function entrySplitFromBill(bill: SplitBill | null | undefined): EntrySplitInput
     };
 }
 
-export default function AddTransactionModal({ isOpen, onClose, transaction = null, linkedSplitBill = null, splitDataAvailable = true, onSaved }: AddTransactionModalProps) {
+export default function AddTransactionModal({ isOpen, onClose, transaction = null, linkedSplitBill = null, splitDataAvailable = true, splitGroupID = null, onSaved }: AddTransactionModalProps) {
     const { toast } = useToast();
     const isEditing = Boolean(transaction);
     const [mode, setMode] = useState<"quick" | "manual">("quick");
@@ -123,6 +130,10 @@ export default function AddTransactionModal({ isOpen, onClose, transaction = nul
     const [splitFriends, setSplitFriends] = useState<SplitFriend[]>([]);
     const [splitGroups, setSplitGroups] = useState<SplitGroup[]>([]);
     const [entrySplit, setEntrySplit] = useState<EntrySplitInput | null>(null);
+    // The group whose equal shares follow the amount until the split is touched.
+    // A bill started from a group opens before its amount is typed, so shares
+    // worked out once, at open, would all be ₹0.
+    const [sharesFollowGroup, setSharesFollowGroup] = useState<number | null>(null);
     const [tags, setTags] = useState<string[]>([]);
     const [notes, setNotes] = useState("");
     const [newTag, setNewTag] = useState("");
@@ -207,7 +218,29 @@ export default function AddTransactionModal({ isOpen, onClose, transaction = nul
         setTags([]);
         setNotes("");
         setEntrySplit(null);
-    }, [isOpen, linkedSplitBill, splitDataAvailable, transaction]);
+        setSharesFollowGroup(null);
+        if (splitGroupID) {
+            // Straight to the form: a bill is typed in, not read by AI.
+            setMode("manual");
+            setSharesFollowGroup(splitGroupID);
+        }
+    }, [isOpen, linkedSplitBill, splitDataAvailable, splitGroupID, transaction]);
+
+    // The group's people and equal shares, once the groups have loaded and
+    // again whenever the amount changes, until the split is edited by hand.
+    useEffect(() => {
+        if (!isOpen || !sharesFollowGroup || type !== "expense") return;
+        const group = splitGroups.find((item) => item.id === sharesFollowGroup);
+        if (!group) return;
+        const { friendIDs, share } = groupSplitParticipants(group, Number(amount || 0));
+        setEntrySplit({
+            group_id: group.id,
+            participants: friendIDs.length
+                ? friendIDs.map((friendID) => ({ friend_id: friendID, share_amount: share, direction: "friend_owes_user" as const }))
+                : [{ friend_id: undefined, share_amount: 0, direction: "friend_owes_user" }],
+        });
+    }, [amount, isOpen, sharesFollowGroup, splitGroups, type]);
+    const editSplit = (next: EntrySplitInput | null) => { setSharesFollowGroup(null); setEntrySplit(next); };
 
     // Keeps a value the canonical list does not contain selectable — a category
     // the user created deliberately, which the backend stores verbatim. Without
@@ -231,6 +264,7 @@ export default function AddTransactionModal({ isOpen, onClose, transaction = nul
         setTags([]);
         setNotes("");
         setEntrySplit(null);
+        setSharesFollowGroup(null);
         setMode("quick");
         setSuccess(false);
         setError("");
@@ -628,7 +662,7 @@ export default function AddTransactionModal({ isOpen, onClose, transaction = nul
                                     </div>
                                 </div>
                             )}
-                            {canSplit && isDetailShown("split") && <div className="disclosure-enter"><InlineSplitEditor amount={Number(amount || 0)} friends={splitFriends} groups={splitGroups} value={entrySplit} onChange={setEntrySplit} /></div>}
+                            {canSplit && isDetailShown("split") && <div className="disclosure-enter"><InlineSplitEditor amount={Number(amount || 0)} friends={splitFriends} groups={splitGroups} value={entrySplit} onChange={editSplit} /></div>}
                             {isEditing && !splitDataAvailable && <p className="rounded-2xl bg-warning-surface p-4 text-[13px] leading-5 text-warning">The linked split couldn’t be loaded, so saving leaves it unchanged. Edit it from Splits in the Finnri app.</p>}
                             <AddDetailChips options={availableDetails} onAdd={addDetail} />
                         </div>

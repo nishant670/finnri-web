@@ -55,6 +55,7 @@ export function creditCardPosition(outstanding: number | null | undefined) {
 
 /** The parts of an account the totals below read. */
 type AccountForTotals = {
+    id?: number;
     type: AccountType;
     balance: number;
     linked_account_id?: number | null;
@@ -79,13 +80,19 @@ export const isLinkedAccount = (account: Pick<AccountForTotals, "linked_account_
 export function assetTotals<T extends AccountForTotals>(accounts: T[]) {
     const assets = accounts.filter((account) => account.type !== "credit_card");
     const holding = assets.filter((account) => !isLinkedAccount(account));
-    // An account with entries but no opening balance has no balance to add.
+    // Activity counts the account's own entries and those of the ways to pay
+    // linked to it: a bank spent from only by its debit card has entries too.
+    const hasActivity = (account: T) =>
+        Boolean(account.summary?.entries_total) ||
+        (account.id !== undefined &&
+            accounts.some((way) => way.linked_account_id === account.id && Boolean(way.summary?.entries_total)));
+    // An account with activity but no opening balance has no balance to add.
     const knownBalance = holding.reduce(
-        (sum, account) => sum + (account.summary?.running_balance ?? (account.summary?.entries_total ? 0 : account.balance)),
+        (sum, account) => sum + (account.summary?.running_balance ?? (hasActivity(account) ? 0 : account.balance)),
         0,
     );
     const withoutBaseline = holding.filter(
-        (account) => account.summary?.entries_total && account.summary.running_balance === undefined,
+        (account) => account.summary?.running_balance === undefined && hasActivity(account),
     ).length;
     return { assets, knownBalance, withoutBaseline, holdingCount: holding.length };
 }

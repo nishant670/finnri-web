@@ -42,6 +42,14 @@ test("a linked debit card or UPI account adds no balance and is not missing one"
     assert.equal(old.withoutBaseline, 1);
 });
 
+test("a bank spent from only through its linked card still needs an opening balance", () => {
+    const bank = { id: 7, type: "bank" as const, balance: 0, summary: { entries_total: 0 } };
+    const debit = { id: 8, type: "debit_card" as const, balance: 0, linked_account_id: 7, summary: { entries_total: 5 } };
+    const totals = assetTotals([bank, debit]);
+    assert.equal(totals.withoutBaseline, 1);
+    assert.equal(totals.knownBalance, 0);
+});
+
 test("an account's tint is its colour, and a Look is not one", () => {
     assert.equal(accountTint("#42A5F5"), "#42A5F5");
     assert.equal(accountTint("look:tint"), undefined);

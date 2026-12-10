@@ -1,6 +1,7 @@
 import axios, { AxiosError } from "axios";
 import type { AccountType, PaymentMode } from "@/app/lib/accounts";
 import { clearSignedInUser, hadStoredSession } from "@/app/lib/session-client";
+import type { SettlePage } from "@/app/lib/settle";
 
 export interface User {
     id: number;
@@ -800,6 +801,13 @@ export const SubscriptionsAPI = {
     createReminders: () => api.post<{ created: number }>("/v1/subscriptions/reminders"),
 };
 
+
+// The public settle-up page. No account needed: the token is the only key.
+export const SettleAPI = {
+    get: (token: string) => api.get<SettlePage>(`/v1/split/share/${encodeURIComponent(token)}`),
+    markPaid: (token: string, amount?: string) =>
+        api.post<{ status: string; amount: string }>(`/v1/split/share/${encodeURIComponent(token)}/paid`, amount ? { amount } : {}),
+};
 
 export const SplitAPI = {
     previewInvite: (token: string) => api.get<SplitInvitePreview>(`/v1/split/invites/${encodeURIComponent(token)}/preview`),

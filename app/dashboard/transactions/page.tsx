@@ -78,6 +78,8 @@ export default function TransactionsScreen() {
     const router = useRouter();
     const searchParams = useSearchParams();
     const entryIDParam = searchParams.get("entry_id");
+    // "Add a bill" on a split group: `?add=split&group_id=<id>`.
+    const addSplitGroupParam = searchParams.get("add") === "split" ? searchParams.get("group_id") : null;
     const [transactions, setTransactions] = useState<Transaction[]>([]);
     const [accounts, setAccounts] = useState<Account[]>([]);
     const [loading, setLoading] = useState(true);
@@ -91,6 +93,7 @@ export default function TransactionsScreen() {
     const [isModalOpen, setIsModalOpen] = useState(false);
     const [selectedTransaction, setSelectedTransaction] = useState<Transaction | null>(null);
     const [editing, setEditing] = useState<TransactionEditDraft | null>(null);
+    const [splitGroupID, setSplitGroupID] = useState<number | null>(null);
     const filterController = useTransactionFilters("30d");
     const { filters, entryParams, amountError, dateError, update, range } = filterController;
 
@@ -127,13 +130,28 @@ export default function TransactionsScreen() {
         return () => { active = false; };
     }, [entryIDParam, toast]);
 
+    // Opens the add form as a bill in that group, once, then drops the params
+    // so a refresh or Back does not open it again.
+    useEffect(() => {
+        if (addSplitGroupParam === null) return;
+        if (/^\d+$/.test(addSplitGroupParam) && Number(addSplitGroupParam) > 0) {
+            setEditing(null);
+            setSplitGroupID(Number(addSplitGroupParam));
+            setIsModalOpen(true);
+        }
+        const next = new URLSearchParams(searchParams.toString());
+        next.delete("add");
+        next.delete("group_id");
+        router.replace(next.size ? `/dashboard/transactions?${next.toString()}` : "/dashboard/transactions");
+    }, [addSplitGroupParam, router, searchParams]);
+
     const exportCurrentView = async () => {
         setExportError(""); setIsExporting(true);
         try { await downloadTransactionsCSV(entryParams(false)); toast({ title: `${total.toLocaleString("en-IN")} transaction${total === 1 ? "" : "s"} exported` }); }
         catch (requestError) { setExportError(apiErrorMessage(requestError, "We couldn’t export your transactions.")); }
         finally { setIsExporting(false); }
     };
-    const closeModal = () => { setIsModalOpen(false); setEditing(null); };
+    const closeModal = () => { setIsModalOpen(false); setEditing(null); setSplitGroupID(null); };
     const closeSelectedTransaction = () => {
         setSelectedTransaction(null);
         if (!entryIDParam) return;
@@ -162,7 +180,7 @@ export default function TransactionsScreen() {
                 actions={<>
                     <PeriodPicker controller={filterController} allowAll />
                     <button type="button" onClick={() => void exportCurrentView()} disabled={isExporting || !total} className={iconButton} aria-label={isExporting ? "Exporting" : "Export these transactions as CSV"} title="Export CSV">{isExporting ? <Loader2 className="h-[18px] w-[18px] animate-spin" /> : <Download className="h-[18px] w-[18px]" />}</button>
-                    <button type="button" onClick={() => { setEditing(null); setIsModalOpen(true); }} className={buttonSecondary}><Plus className="h-4 w-4" /> Add</button>
+                    <button type="button" onClick={() => { setEditing(null); setSplitGroupID(null); setIsModalOpen(true); }} className={buttonSecondary}><Plus className="h-4 w-4" /> Add</button>
                 </>}
             />
             <TransactionFilterPanel controller={filterController} accounts={accounts} searchLabel="Search transactions" searchInHeader />
@@ -201,7 +219,7 @@ export default function TransactionsScreen() {
                 </div>
             )}
         </div>
-        <AddTransactionModal isOpen={isModalOpen} onClose={closeModal} transaction={editing?.transaction} linkedSplitBill={editing?.splitBill} splitDataAvailable={editing?.splitDataAvailable} onSaved={handleSaved} />
+        <AddTransactionModal isOpen={isModalOpen} onClose={closeModal} transaction={editing?.transaction} linkedSplitBill={editing?.splitBill} splitDataAvailable={editing?.splitDataAvailable} splitGroupID={editing ? null : splitGroupID} onSaved={handleSaved} />
         <TransactionDetailsDrawer isOpen={Boolean(selectedTransaction) && !isModalOpen} transaction={selectedTransaction} onEdit={(transaction, splitBill, splitDataAvailable) => { setEditing({ transaction, splitBill, splitDataAvailable }); setIsModalOpen(true); }} onClose={closeSelectedTransaction} onChanged={() => { void loadTransactions(); void loadSummary(); }} />
     </>;
 }

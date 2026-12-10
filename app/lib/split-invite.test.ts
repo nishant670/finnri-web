@@ -46,6 +46,25 @@ test("the Android intent opens the app, or the Play Store with the invite", () =
     assert.equal(fallback, playStoreInviteURL(PLAY, TOKEN));
 });
 
+test("a staging invite opens Finnri Preview by its own scheme, falling back to Play", () => {
+    const intent = androidInviteIntentURL(PLAY, TOKEN, "com.finnri.app.preview");
+    assert.ok(intent);
+    assert.ok(intent.startsWith(`intent://invite/split/${TOKEN}#Intent;scheme=finnri-preview;package=com.finnri.app.preview;`));
+    const fallback = decodeURIComponent(/S\.browser_fallback_url=([^;]+);end$/.exec(intent)?.[1] ?? "");
+    assert.equal(fallback, playStoreInviteURL(PLAY, TOKEN));
+});
+
+test("an empty override keeps the Play listing's app", () => {
+    for (const override of [null, undefined, "", "  "]) {
+        assert.ok(androidInviteIntentURL(PLAY, TOKEN, override)?.includes(";scheme=finnri;package=com.finnri.app;"));
+    }
+});
+
+test("an unknown package opens by its package-name scheme; a malformed one gives no intent", () => {
+    assert.ok(androidInviteIntentURL(PLAY, TOKEN, "com.example.app")?.includes(";scheme=com.example.app;package=com.example.app;"));
+    assert.equal(androidInviteIntentURL(PLAY, TOKEN, "com.finnri.app;end"), null);
+});
+
 test("a Play link with no package gives no intent", () => {
     assert.equal(androidInviteIntentURL("https://play.google.com/store", TOKEN), null);
 });

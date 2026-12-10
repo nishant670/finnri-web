@@ -19,8 +19,11 @@ type Adoption = {
     features: { code: string; users: number; percent: number }[];
     guest_conversion: { converted: number; guest_rows_remaining: number; percent: number };
 };
+type InstallCounts = { opened: number; onboarding_completed: number; signed_in: number };
+type InstallFunnel = InstallCounts & { sources: (InstallCounts & { source: string })[] };
 type ProductFunnel = {
     people: number;
+    installs?: InstallFunnel;
     steps: { name: string; users: number; events: number; labels: { label: string; users: number; events: number }[] }[];
 };
 export default function AnalyticsPage() {
@@ -65,7 +68,7 @@ export default function AnalyticsPage() {
                 <div>
                     <h1 className="font-display text-[30px] font-bold leading-tight max-lg:sr-only sm:text-[34px]">Analytics</h1>
                     <p className="mt-2 text-sm text-muted">
-                        Activation and retention are approximated from signups, sessions, entries, and AI usage—no screen-event pipeline.
+                        Track new installs, activation and retention, and how people use Finnri.
                     </p>
                 </div>
                 <IncludeTestToggle value={includeTest} onChange={setIncludeTest} />
@@ -111,6 +114,7 @@ export default function AnalyticsPage() {
                     </div>
                 </section>
             )}
+            {funnel?.installs && <InstallFunnelSection installs={funnel.installs} />}
             {funnel && (
                 <section className="min-w-0 rounded-2xl border border-border bg-card p-6">
                     <h2 className="text-[17px] font-bold">In-app steps, last 30 days</h2>
@@ -153,5 +157,54 @@ export default function AnalyticsPage() {
                 </section>
             )}
         </div>
+    );
+}
+
+function InstallFunnelSection({ installs }: { installs: InstallFunnel }) {
+    const signInRate = installs.opened ? percent((installs.signed_in / installs.opened) * 100) : undefined;
+
+    return (
+        <section aria-labelledby="install-funnel-heading" className="min-w-0 rounded-2xl border border-border bg-card p-6">
+            <h2 id="install-funnel-heading" className="text-[17px] font-bold">App install funnel, last 30 days</h2>
+            <p className="mt-1 text-xs text-muted">
+                Counts installs from their first recorded open. Anonymous test installs are included.
+            </p>
+            <div className="mt-5 grid grid-cols-1 gap-3 sm:grid-cols-3">
+                <StatTile label="First opens" value={installs.opened} />
+                <StatTile label="Finished onboarding" value={installs.onboarding_completed} />
+                <StatTile label="Signed in" value={installs.signed_in} hint={signInRate ? `${signInRate} of first opens` : undefined} />
+            </div>
+            {installs.opened === 0 ? (
+                <p className="mt-5 text-sm text-muted">No first opens recorded yet.</p>
+            ) : (
+                <>
+                    <p className="mt-5 text-sm text-muted">
+                        {installs.opened - installs.signed_in} without a recorded sign-in
+                    </p>
+                    <div className="mt-3 overflow-x-auto">
+                        <table className="w-full min-w-[480px] text-left text-sm">
+                            <thead className="text-xs text-muted">
+                                <tr>
+                                    <th scope="col" className="pb-2 font-semibold">Install source</th>
+                                    <th scope="col" className="pb-2 font-semibold">First opens</th>
+                                    <th scope="col" className="pb-2 font-semibold">Finished onboarding</th>
+                                    <th scope="col" className="pb-2 font-semibold">Signed in</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                {installs.sources.map((row) => (
+                                    <tr key={row.source} className="border-t border-border">
+                                        <th scope="row" className="py-2.5 font-semibold">{row.source || "Unknown"}</th>
+                                        <td className="py-2.5 tabular-nums">{row.opened}</td>
+                                        <td className="py-2.5 tabular-nums">{row.onboarding_completed}</td>
+                                        <td className="py-2.5 tabular-nums">{row.signed_in}</td>
+                                    </tr>
+                                ))}
+                            </tbody>
+                        </table>
+                    </div>
+                </>
+            )}
+        </section>
     );
 }

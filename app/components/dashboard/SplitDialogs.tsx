@@ -1,15 +1,18 @@
 "use client";
 
 import React, { FormEvent, ReactNode, useId, useState } from "react";
-import { Loader2, Plus, X } from "lucide-react";
+import Link from "next/link";
+import { Loader2, Pencil, Plus, X } from "lucide-react";
 import {
     apiErrorMessage,
     SettlementDirection,
     SplitAPI,
+    SplitBill,
     SplitFriend,
     SplitSettlementInput,
 } from "@/app/lib/api";
-import { formatMoney, toLocalISO } from "@/app/lib/format";
+import { formatDate, formatMoney, toLocalISO } from "@/app/lib/format";
+import { billNet } from "@/app/lib/split-ledger";
 import Dialog from "@/app/components/ui/Dialog";
 import { useToast } from "@/app/components/ui/Toast";
 
@@ -87,5 +90,66 @@ export function SettlementDialog({ friends, suggestedFriend, suggestedBalance, o
             </div>
             <DialogActions saving={saving} label="Record payment" onClose={onClose} />
         </form>
+    </DialogShell>;
+}
+
+/** One line of a bill: who, what they paid, what their share was. */
+interface BillLine { key: string; name: string; paid: number | null; share: number; note?: string }
+
+function billLines(bill: SplitBill): BillLine[] {
+    if (bill.viewer_shares && bill.viewer_shares.length > 0) {
+        return bill.viewer_shares.map((share) => ({ key: share.slot, name: share.is_viewer ? "You" : share.name || "Friend", paid: share.paid, share: share.share }));
+    }
+    // An older bill without the reader's restatement: only what each friend
+    // owes, or is owed, as the person who wrote it recorded it.
+    return bill.participants.map((participant) => ({
+        key: String(participant.id),
+        name: participant.friend?.name || "Friend",
+        paid: null,
+        share: participant.share_amount,
+        note: participant.direction === "friend_owes_user" ? "owes you" : "you owe",
+    }));
+}
+
+function billEffectWords(net: number) {
+    const rounded = Math.round(net * 100) / 100;
+    if (rounded === 0) return { text: "Nothing between you and the others", tone: "text-muted" };
+    return rounded > 0 ? { text: `You get back ${formatMoney(rounded)}`, tone: "text-positive" } : { text: `You owe ${formatMoney(-rounded)}`, tone: "text-warning" };
+}
+
+/**
+ * A split bill, read-only: who paid, each person's share, and where it leaves
+ * you. Only its author can change it, and they do that on the transaction the
+ * bill was saved with, so that is where the edit link goes.
+ */
+export function BillDetailDialog({ bill, viewerID, onClose }: { bill: SplitBill; viewerID?: number | null; onClose: () => void }) {
+    const lines = billLines(bill);
+    const effect = billEffectWords(billNet(bill));
+    const isAuthor = viewerID !== undefined && viewerID !== null && bill.user_id === viewerID;
+    const where = bill.group?.name ? `${bill.group.name} · ` : "";
+    return <DialogShell title={bill.title || "Split bill"} description={`${where}${formatDate(bill.date)}`} onClose={onClose}>
+        <div className="space-y-5 px-6 py-5">
+            <div className="flex items-end justify-between gap-4">
+                <div><p className={labelClass}>Bill total</p><p className="text-[26px] font-bold leading-9 tabular-nums">{formatMoney(bill.total_amount)}</p></div>
+                <p className={`text-right text-[15px] font-bold ${effect.tone}`}>{effect.text}</p>
+            </div>
+            <section aria-label="Shares">
+                <div className="grid grid-cols-[1fr_auto_auto] gap-x-4 border-b border-border pb-2 text-[13px] font-semibold text-muted"><span>Person</span><span className="text-right">{lines.some((line) => line.paid !== null) ? "Paid" : ""}</span><span className="w-24 text-right">Share</span></div>
+                <ul className="divide-y divide-border">
+                    {lines.map((line) => <li key={line.key} className="grid grid-cols-[1fr_auto_auto] items-center gap-x-4 py-2.5 text-[15px]">
+                        <span className={`truncate ${line.name === "You" ? "font-bold" : "font-semibold"}`}>{line.name}{line.note ? <span className="ml-1.5 text-[13px] font-normal text-muted">{line.note}</span> : null}</span>
+                        <span className="text-right tabular-nums text-muted">{line.paid === null ? "" : line.paid > 0 ? formatMoney(line.paid) : "—"}</span>
+                        <span className="w-24 text-right font-semibold tabular-nums">{formatMoney(line.share)}</span>
+                    </li>)}
+                </ul>
+            </section>
+            {bill.notes?.trim() ? <div><p className={labelClass}>Note</p><p className="mt-1 whitespace-pre-wrap text-[15px]">{bill.notes}</p></div> : null}
+            {!isAuthor && <p className="rounded-xl bg-track p-3 text-[13px] text-muted">Added by {bill.group?.name ? `another member of ${bill.group.name}` : "the friend you split it with"}. Only they can change it.</p>}
+            {isAuthor && !bill.entry_id && <p className="rounded-xl bg-track p-3 text-[13px] text-muted">This bill isn’t tied to a transaction, so change it from Splits in the Finnri app.</p>}
+        </div>
+        <div className="sticky bottom-0 flex flex-col-reverse gap-2 border-t border-border bg-card px-6 py-4 sm:flex-row sm:justify-end">
+            <button type="button" onClick={onClose} className="h-11 rounded-full border border-border px-5 text-sm font-bold hover:bg-track">Close</button>
+            {isAuthor && bill.entry_id ? <Link href={`/dashboard/transactions?entry_id=${bill.entry_id}`} className="inline-flex h-11 items-center justify-center gap-2 rounded-full bg-accent px-6 text-sm font-bold text-on-accent"><Pencil className="h-4 w-4" /> Edit in Transactions</Link> : null}
+        </div>
     </DialogShell>;
 }

@@ -1,8 +1,9 @@
 "use client";
 
 import React, { useCallback, useEffect, useMemo, useState } from "react";
-import { ArrowLeft, ChevronDown, HandCoins, ReceiptText, RefreshCw, Users } from "lucide-react";
-import { SettlementDialog } from "@/app/components/dashboard/SplitDialogs";
+import Link from "next/link";
+import { ArrowLeft, ChevronDown, ChevronRight, HandCoins, Plus, ReceiptText, RefreshCw, Users } from "lucide-react";
+import { BillDetailDialog, SettlementDialog } from "@/app/components/dashboard/SplitDialogs";
 import { buttonPrimary, buttonSecondary, EmptyPanel, ErrorNotice, iconButton, Monogram, PageHeader, Panel, Segmented } from "@/app/components/dashboard/kit";
 import { apiErrorMessage, SplitActivityItem, SplitAPI, SplitBalance, SplitBill, SplitFriend, SplitGroup, SplitSettlement } from "@/app/lib/api";
 import { formatDate, formatMoney, formatRupees } from "@/app/lib/format";
@@ -11,6 +12,7 @@ import { readJoinedGroupID, withoutJoinedGroup } from "@/app/lib/split-invite";
 import { groupPeopleLabel, groupRoster } from "@/app/lib/split-group-roster";
 import { cn } from "@/app/lib/utils";
 import { useToast } from "@/app/components/ui/Toast";
+import { useAuth } from "@/app/context/AuthContext";
 import { PageSkeleton } from "@/app/components/ui/Skeleton";
 
 type Tab = "people" | "groups" | "activity";
@@ -53,7 +55,7 @@ function ListRow({ selected, onSelect, leading, title, sub, amount }: { selected
     );
 }
 
-function LedgerList({ entries, emptyLabel }: { entries: LedgerEntry[]; emptyLabel: string }) {
+function LedgerList({ entries, emptyLabel, onOpenBill }: { entries: LedgerEntry[]; emptyLabel: string; /** Bills open their details; payments stay as rows. */ onOpenBill?: (billID: number) => void }) {
     if (!entries.length) return <p className="px-5 py-10 text-center text-sm text-muted">{emptyLabel}</p>;
     return (
         <div>
@@ -61,16 +63,21 @@ function LedgerList({ entries, emptyLabel }: { entries: LedgerEntry[]; emptyLabe
                 <section key={month.month} aria-label={month.label}>
                     <h3 className="sticky top-0 z-[1] border-b border-border bg-card px-4 py-2 text-[13px] font-bold text-muted sm:px-5">{month.label}</h3>
                     <ul className="divide-y divide-border">
-                        {month.entries.map((entry) => (
-                            <li key={entry.key} className="flex items-center gap-3 px-4 py-3 sm:px-5">
+                        {month.entries.map((entry) => {
+                            const opens = entry.kind === "bill" && onOpenBill !== undefined;
+                            const body = <>
                                 <span className={cn("grid h-9 w-9 shrink-0 place-items-center rounded-[10px]", entry.kind === "bill" ? "bg-track text-muted" : "bg-selected text-accent")}>{entry.kind === "bill" ? <ReceiptText className="h-[18px] w-[18px]" strokeWidth={1.8} /> : <HandCoins className="h-[18px] w-[18px]" strokeWidth={1.8} />}</span>
                                 <span className="min-w-0 flex-1">
                                     <span className="block truncate text-[15px] font-semibold">{entry.title}{entry.status && entry.status !== "confirmed" ? <span className={cn("ml-2 rounded-full px-2 py-0.5 text-[11px] font-bold", entry.status === "denied" ? "bg-negative/10 text-negative" : "bg-warning-surface text-warning")}>{entry.status === "denied" ? "Denied" : "Awaiting confirmation"}</span> : null}</span>
                                     <span className="block truncate text-[13px] text-muted">{formatDate(entry.date)} · {entry.detail}{entry.kind === "bill" ? ` · bill ${formatMoney(entry.amount)}` : ""}</span>
                                 </span>
                                 <Balance amount={entry.effect} className="shrink-0 text-[15px]" />
-                            </li>
-                        ))}
+                                {opens && <ChevronRight className="h-4 w-4 shrink-0 text-muted" aria-hidden />}
+                            </>;
+                            return <li key={entry.key}>{opens
+                                ? <button type="button" onClick={() => onOpenBill(entry.id)} aria-label={`${entry.title}, bill details`} className="flex w-full items-center gap-3 px-4 py-3 text-left transition-colors hover:bg-track sm:px-5">{body}</button>
+                                : <div className="flex items-center gap-3 px-4 py-3 sm:px-5">{body}</div>}</li>;
+                        })}
                     </ul>
                 </section>
             ))}
@@ -102,6 +109,8 @@ function asLedgerSettlement(item: SplitActivityItem): LedgerSettlement | null {
 
 export default function SplitsScreen() {
     const { toast } = useToast();
+    const { user } = useAuth();
+    const [openBillID, setOpenBillID] = useState<number | null>(null);
     const [friends, setFriends] = useState<SplitFriend[]>([]);
     const [groups, setGroups] = useState<SplitGroup[]>([]);
     const [bills, setBills] = useState<SplitBill[]>([]);
@@ -190,6 +199,8 @@ export default function SplitsScreen() {
         return entries.filter((entry) => activityFilter === "all" || entry.kind === activityFilter).sort((a, b) => (a.date === b.date ? b.id - a.id : a.date < b.date ? 1 : -1));
     }, [activityFilter, bills, payments]);
 
+    const openBill = openBillID === null ? undefined : bills.find((bill) => bill.id === openBillID);
+
     const decide = async (settlement: SplitSettlement, decision: "confirm" | "deny") => {
         if (deciding) return;
         setDeciding(settlement.id);
@@ -223,9 +234,10 @@ export default function SplitsScreen() {
                 </div>
                 {selectedPerson && Math.round(selectedPerson.net_balance) !== 0 && <button type="button" onClick={() => setSettleWith({ friend: selectedPerson.friend, balance: selectedPerson.net_balance })} className={cn(buttonSecondary, "max-sm:w-full")}><HandCoins className="h-4 w-4" /> Record a payment</button>}
                 {selectedGroup && <p className="text-sm text-muted">From its bills <Balance amount={groupBalance(selectedGroup.id, bills)} className="ml-1 text-[15px]" /></p>}
+                {selectedGroup && <Link href={`/dashboard/transactions?add=split&group_id=${selectedGroup.id}`} className={cn(buttonPrimary, "max-sm:w-full")}><Plus className="h-4 w-4" /> Add a bill</Link>}
             </div>
             <div className="min-h-0 flex-1 overflow-y-auto">
-                <LedgerList entries={ledger} emptyLabel="Nothing shared yet." />
+                <LedgerList entries={ledger} emptyLabel="Nothing shared yet." onOpenBill={setOpenBillID} />
             </div>
         </Panel>
     );
@@ -281,7 +293,7 @@ export default function SplitsScreen() {
                                 <Segmented label="Activity type" options={[{ value: "all", label: "All" }, { value: "bill", label: "Bills" }, { value: "settlement", label: "Payments" }] as const} value={activityFilter} onChange={(value) => { setActivityFilter(value); setActivityShown(ACTIVITY_STEP); }} />
                                 {activity.length ? (
                                     <Panel className="overflow-hidden">
-                                        <LedgerList entries={activity.slice(0, activityShown)} emptyLabel="" />
+                                        <LedgerList entries={activity.slice(0, activityShown)} emptyLabel="" onOpenBill={setOpenBillID} />
                                         {activity.length > activityShown && <button type="button" onClick={() => setActivityShown((count) => count + ACTIVITY_STEP)} className="flex w-full items-center justify-center gap-1 border-t border-border px-4 py-3 text-sm font-bold hover:bg-track">Show more <ChevronDown className="h-4 w-4" /></button>}
                                     </Panel>
                                 ) : <EmptyPanel title="No split activity yet" body="Bills you split and payments you record in the app appear here." />}
@@ -311,10 +323,11 @@ export default function SplitsScreen() {
                             </div>
                         )}
 
-                        <p className="text-[13px] text-muted">Balances come from the split bills and payments you record. Finnri never moves money. To add a shared bill, add it under Transactions and turn on “Split this expense”.</p>
+                        <p className="text-[13px] text-muted">Balances come from the split bills and payments you record. Finnri never moves money. To add a shared bill, open a group and choose “Add a bill”, or add a transaction and turn on “Split this expense”.</p>
                     </>
                 )}
             </div>
+            {openBill && <BillDetailDialog bill={openBill} viewerID={user?.id} onClose={() => setOpenBillID(null)} />}
             {settleWith !== undefined && <SettlementDialog friends={friends} suggestedFriend={settleWith.friend || undefined} suggestedBalance={settleWith.balance} onClose={() => setSettleWith(undefined)} onSaved={() => { setSettleWith(undefined); void load(); }} />}
         </>
     );

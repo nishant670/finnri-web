@@ -9,7 +9,7 @@ import { useAuth } from "@/app/context/AuthContext";
 import { apiErrorMessage, isApiUnreachable, SplitAPI, type SplitInvitePreview } from "@/app/lib/api";
 import { rememberAuthReturnTo } from "@/app/lib/auth-return";
 import { androidInviteIntentURL, invitePlatform, joinedGroupPath, playStoreInviteURL, type InvitePlatform } from "@/app/lib/split-invite";
-import { PLAY_STORE_LISTED, PLAY_STORE_URL } from "@/app/lib/site";
+import { ANDROID_APP_PACKAGE, PLAY_STORE_LISTED, PLAY_STORE_URL } from "@/app/lib/site";
 
 /**
  * Two different failures reach this screen and they are not interchangeable.
@@ -41,7 +41,7 @@ export default function InviteClient({ token }: { token: string }) {
     // opens straight into the group after installing and signing in. Anywhere
     // else there is no app to open — no iPhone build, and `finnri://` on a
     // laptop is an error page — so the web is the way in, and the only button.
-    const androidIntent = PLAY_STORE_LISTED && platform === "android" ? androidInviteIntentURL(PLAY_STORE_URL, token) : null;
+    const androidIntent = PLAY_STORE_LISTED && platform === "android" ? androidInviteIntentURL(PLAY_STORE_URL, token, ANDROID_APP_PACKAGE) : null;
     const appFirst = androidIntent !== null;
 
     const load = useCallback(async () => {

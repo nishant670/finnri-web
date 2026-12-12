@@ -20,6 +20,11 @@ export const SITE_URL = configuredSiteURL || "http://localhost:3000";
 export const PLAY_STORE_URL = process.env.NEXT_PUBLIC_PLAY_STORE_URL?.trim()
     || "https://play.google.com/store/apps/details?id=com.finnri.app";
 
+// The Android build an invite opens, when it is not the Play listing's. Staging
+// sets com.finnri.app.preview so its invites open Finnri Preview, which talks
+// to the staging API that holds them. Unset means the Play listing's package.
+export const ANDROID_APP_PACKAGE = process.env.NEXT_PUBLIC_ANDROID_APP_PACKAGE?.trim() || null;
+
 // While the app is in closed testing its Play listing 404s for everyone who is
 // not an opted-in tester, so a public "Get the Android app" button is a dead
 // end. Set NEXT_PUBLIC_PLAY_STORE_LISTED=true on the day the listing goes

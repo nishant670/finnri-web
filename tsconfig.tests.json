@@ -19,6 +19,8 @@
 	"app/lib/admin-metrics.test.ts",
     "app/lib/admin-proxy-headers.ts",
     "app/lib/admin-proxy-headers.test.ts",
+    "app/lib/admin-proxy.ts",
+    "app/lib/admin-proxy.test.ts",
     "app/lib/calculators.ts",
     "app/lib/credit-requests.ts",
     "app/lib/credit-requests.test.ts",

@@ -16,24 +16,52 @@ export function joinedGroupPath(groupID: number | null | undefined): string {
     return `${SPLITS_PATH}?${JOINED_GROUP_PARAM}=${groupID}#groups`;
 }
 
+/**
+ * Opens a group the visitor was already in, so nothing is announced. Opening an
+ * old invite again goes here instead of asking them to join a second time.
+ */
+export const OPEN_GROUP_PARAM = "group";
+
+export function openGroupPath(groupID: number): string {
+    return `${SPLITS_PATH}?${OPEN_GROUP_PARAM}=${groupID}#groups`;
+}
+
 /** Reads the joined group id from a `location.search` string; anything malformed is no join. */
 export function readJoinedGroupID(search: string): number | null {
-    const raw = new URLSearchParams(search).get(JOINED_GROUP_PARAM);
+    return readGroupID(search, JOINED_GROUP_PARAM);
+}
+
+/** Reads the id of a group to open quietly; anything malformed is none. */
+export function readOpenGroupID(search: string): number | null {
+    return readGroupID(search, OPEN_GROUP_PARAM);
+}
+
+function readGroupID(search: string, param: string): number | null {
+    const raw = new URLSearchParams(search).get(param);
     if (!raw || !/^\d+$/.test(raw)) return null;
     const id = Number(raw);
     return isGroupID(id) ? id : null;
 }
 
-/** The search string with the joined param removed, keeping any others. Empty, or starting with `?`. */
-export function withoutJoinedGroup(search: string): string {
+/** The search string with both group params removed, keeping any others. Empty, or starting with `?`. */
+export function withoutGroupParams(search: string): string {
     const params = new URLSearchParams(search);
     params.delete(JOINED_GROUP_PARAM);
+    params.delete(OPEN_GROUP_PARAM);
     const rest = params.toString();
     return rest ? `?${rest}` : "";
 }
 
 function isGroupID(value: number | null | undefined): value is number {
     return typeof value === "number" && Number.isSafeInteger(value) && value > 0;
+}
+
+/**
+ * Whether a username is one the API made up (`Guest_59d8f84f`). Nobody in a
+ * group can tell who that is, so whoever still has one is asked for a name.
+ */
+export function isGeneratedName(username: string | null | undefined): boolean {
+    return !username?.trim() || /^(guest|user)_[0-9a-f]{4,}$/i.test(username.trim());
 }
 
 /**

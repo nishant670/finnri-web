@@ -13,7 +13,7 @@ const TOKEN = "smoke-session-token";
 const guest = {
     id: 1,
     uuid: "00000000-0000-4000-8000-000000000001",
-    username: "Guest",
+    username: "Guest_59d8f84f",
     is_guest: true,
     has_pin: false,
     biometrics_enabled: false,

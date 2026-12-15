@@ -3,6 +3,7 @@
 import React, { createContext, useContext, useEffect, useState } from "react";
 import { AUTH_SESSION_EXPIRED_EVENT, User, AuthAPI } from "@/app/lib/api";
 import { useRouter } from "next/navigation";
+import { rememberAuthReturnTo } from "@/app/lib/auth-return";
 import { guestSecret } from "@/app/lib/guest-secret";
 import { clearSignedInUser, migrateLegacySession, readStoredUser, storeSignedInUser } from "@/app/lib/session-client";
 
@@ -79,6 +80,8 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
     useEffect(() => {
         const expireSession = () => {
             setUser(null);
+            // Come back to the page the session ran out on, not to Overview.
+            rememberAuthReturnTo(`${window.location.pathname}${window.location.search}${window.location.hash}`);
             sessionStorage.setItem("finnri_auth_notice", "Your session expired. Sign in again to continue.");
             router.replace("/login");
         };

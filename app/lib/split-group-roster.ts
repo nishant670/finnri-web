@@ -14,8 +14,9 @@
 
 export interface RosterGroup {
     viewer_role?: string;
+    owner_name?: string;
     members?: { friend_id: number; friend?: { name?: string } | null }[] | null;
-    viewer_members?: { friend_id: number; name: string; is_viewer: boolean }[] | null;
+    viewer_members?: { slot?: string; friend_id: number; name: string; is_viewer: boolean }[] | null;
 }
 
 export interface RosterPerson {
@@ -49,12 +50,37 @@ export function groupRoster(group: RosterGroup): GroupRoster {
     return { others, size: others.length + 1, resolved: true };
 }
 
-/** "Asha, Ravi and you", "Just you" for a group of one, or a headcount when the names are unknown. */
-export function groupPeopleLabel(group: RosterGroup): string {
-    const { others, size, resolved } = groupRoster(group);
-    if (!resolved) return size > 1 ? `You and ${size - 1} ${size - 1 === 1 ? "other" : "others"}` : "Just you";
-    if (others.length === 0) return "Just you";
-    return `${others.map((person) => person.name).join(", ")} and you`;
+/** Whether the reader is one of the group's people: its owner, or somebody on its list. */
+export function listsReader(group: RosterGroup): boolean {
+    return group.viewer_role !== "member" || Boolean(group.viewer_members?.some((member) => member.is_viewer));
+}
+
+export interface GroupPerson {
+    key: string;
+    name: string;
+    isViewer: boolean;
+    isOwner: boolean;
+}
+
+/**
+ * Everybody in the group for showing on screen: the owner first, the reader as
+ * "You". Null when the API could not name the people from the reader's side.
+ */
+export function groupPeople(group: RosterGroup): GroupPerson[] | null {
+    const viewerMembers = group.viewer_members;
+    if (viewerMembers && viewerMembers.length > 0) {
+        return viewerMembers.map((member, index) => ({
+            key: member.slot || `${index}`,
+            name: member.is_viewer ? "You" : member.name?.trim() || "Group member",
+            isViewer: member.is_viewer,
+            isOwner: member.slot === "owner",
+        }));
+    }
+    if (group.viewer_role === "member") return null;
+    return [
+        { key: "owner", name: "You", isViewer: true, isOwner: true },
+        ...groupRoster(group).others.map((person, index) => ({ key: `${person.friendID || `m${index}`}`, name: person.name, isViewer: false, isOwner: false })),
+    ];
 }
 
 export interface GroupSplit {

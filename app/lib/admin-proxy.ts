@@ -70,6 +70,8 @@ export function adminBackendURL(base: string, route: AdminRoute, search: string)
     } catch {
         return null;
     }
+    // Rebuilding from the origin would quietly drop credentials in the base.
+    if (root.username || root.password) return null;
     const prefix = root.pathname.replace(/\/$/, "");
     const expected = `${prefix}${route.pathname}`;
     let url: URL;
@@ -138,17 +140,35 @@ function jsonResult(status: number, payload: unknown, extra?: Record<string, str
     return { status, headers, body: JSON.stringify(payload), session: null };
 }
 
-export async function forwardAdminRequest(request: AdminProxyRequest, base: string, fetchImpl: FetchLike): Promise<AdminProxyResult> {
+type Screened = { refused: AdminProxyResult } | { method: string; route: AdminRoute; target: string };
+
+function screen(request: Omit<AdminProxyRequest, "body">, base: string): Screened {
     const method = request.method.toUpperCase();
     if (!(ADMIN_PROXY_METHODS as readonly string[]).includes(method)) {
-        return jsonResult(405, { error: "method_not_allowed" }, { allow: ADMIN_PROXY_METHODS.join(", ") });
+        return { refused: jsonResult(405, { error: "method_not_allowed" }, { allow: ADMIN_PROXY_METHODS.join(", ") }) };
     }
     const route = adminRoute(request.segments);
-    if (!route) return jsonResult(404, { error: "not_found" });
-    if (route.kind !== "admin" && method !== "POST") return jsonResult(405, { error: "method_not_allowed" }, { allow: "POST" });
-    if (!isSameOriginWrite(method, request.headers, request.selfOrigin)) return jsonResult(403, { error: "cross_origin_request" });
+    if (!route) return { refused: jsonResult(404, { error: "not_found" }) };
+    if (route.kind !== "admin" && method !== "POST") return { refused: jsonResult(405, { error: "method_not_allowed" }, { allow: "POST" }) };
+    if (!isSameOriginWrite(method, request.headers, request.selfOrigin)) return { refused: jsonResult(403, { error: "cross_origin_request" }) };
     const target = adminBackendURL(base, route, request.search);
-    if (!target) return jsonResult(404, { error: "not_found" });
+    if (!target) return { refused: jsonResult(404, { error: "not_found" }) };
+    return { method, route, target };
+}
+
+/**
+ * The refusal for a request the proxy would never forward, or null. The route
+ * asks this before reading the body, so a refused request is not buffered.
+ */
+export function refuseAdminRequest(request: Omit<AdminProxyRequest, "body">, base: string): AdminProxyResult | null {
+    const screened = screen(request, base);
+    return "refused" in screened ? screened.refused : null;
+}
+
+export async function forwardAdminRequest(request: AdminProxyRequest, base: string, fetchImpl: FetchLike): Promise<AdminProxyResult> {
+    const screened = screen(request, base);
+    if ("refused" in screened) return screened.refused;
+    const { method, route, target } = screened;
 
     const headers = new Headers();
     for (const name of FORWARDED_REQUEST_HEADERS) {
@@ -175,12 +195,14 @@ export async function forwardAdminRequest(request: AdminProxyRequest, base: stri
     }
 
     if (route.kind === "login" && upstream.ok) {
-        let payload: Record<string, unknown>;
+        let parsed: unknown;
         try {
-            payload = JSON.parse(new TextDecoder().decode(bytes)) as Record<string, unknown>;
+            parsed = JSON.parse(new TextDecoder().decode(bytes));
         } catch {
             return jsonResult(502, { error: "admin_backend_unavailable" });
         }
+        if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) return jsonResult(502, { error: "admin_backend_unavailable" });
+        const payload = parsed as Record<string, unknown>;
         const token = typeof payload.token === "string" ? payload.token : "";
         delete payload.token;
         const headers = new Headers({ "content-type": "application/json", "cache-control": ADMIN_CACHE_CONTROL });

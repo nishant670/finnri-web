@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { adminBackendURL, adminCookieOptions, adminRoute, forwardAdminRequest, isAdminPathSegment, type AdminProxyRequest } from "./admin-proxy";
+import { adminBackendURL, adminCookieOptions, adminRoute, forwardAdminRequest, isAdminPathSegment, refuseAdminRequest, type AdminProxyRequest } from "./admin-proxy";
 
 const BASE = "https://api.example.test";
 const SELF = "https://finnri.example.test";
@@ -107,7 +107,19 @@ test("every path the console builds is accepted", () => {
         "card-products/hdfc-millennia",
         "plans/pass_monthly",
         "billing/lifetime-quotes/3",
+        "credit-requests",
         "credit-requests/5/approve",
+        "credit-requests/5/decline",
+        "card-products",
+        "ai/abuse-blocks",
+        "ai/limit-events",
+        "credits/summary",
+        "trials",
+        "audience",
+        "revenue",
+        "subscriptions",
+        "billing/lifetime-quotes",
+        "health",
         "feedback/12/attachments/0",
         "analytics/feature-adoption",
         "audit-log",
@@ -161,6 +173,7 @@ test("the built URL keeps the API's host and any base path", () => {
     assert.equal(adminBackendURL("https://api.example.test/", adminRoute(["me"])!, ""), "https://api.example.test/v1/admin/me");
     assert.equal(adminBackendURL("https://gw.example.test/finnri", adminRoute(["me"])!, ""), "https://gw.example.test/finnri/v1/admin/me");
     assert.equal(adminBackendURL("not a url", adminRoute(["me"])!, ""), null);
+    assert.equal(adminBackendURL("https://user:secret@api.example.test", adminRoute(["me"])!, ""), null);
     assert.equal(adminBackendURL(BASE, adminRoute(["me"])!, "page=2"), null);
     assert.equal(adminBackendURL(BASE, adminRoute(["me"])!, "?a=1#x"), null);
     // A query cannot change the path, whatever it holds.
@@ -306,4 +319,29 @@ test("the admin cookie stays httpOnly, SameSite=Strict, Secure in production, 8 
     assert.deepEqual(adminCookieOptions(true), { httpOnly: true, secure: true, sameSite: "strict", path: "/", maxAge: 8 * 60 * 60 });
     assert.equal(adminCookieOptions(false, 0).maxAge, 0);
     assert.equal(adminCookieOptions(false).secure, false);
+});
+
+test("a login answer that is not a JSON object is a 502, never a crash or a session", async () => {
+    for (const body of ["null", "[1]", '"adm_new"', "42", "not json"]) {
+        const result = await forwardAdminRequest(
+            request({ method: "POST", segments: ["login"], headers: new Headers(SAME_ORIGIN), body: json({}) }),
+            BASE,
+            fakeFetch(200, body).impl,
+        );
+        assert.equal(result.status, 502, body);
+        assert.equal(result.session, null, body);
+    }
+});
+
+test("the route's early check refuses exactly what the proxy would refuse", async () => {
+    const meta = (overrides: Partial<AdminProxyRequest>) => {
+        const { body: _body, ...rest } = request(overrides);
+        return rest;
+    };
+    assert.equal(refuseAdminRequest(meta({ segments: ["../entries"] }), BASE)?.status, 404);
+    assert.equal(refuseAdminRequest(meta({ method: "DELETE", segments: ["releases", "1"] }), BASE)?.status, 405);
+    assert.equal(refuseAdminRequest(meta({ method: "POST", segments: ["gifts", "bulk"], headers: new Headers({ Origin: "https://evil.example" }) }), BASE)?.status, 403);
+    assert.equal(refuseAdminRequest(meta({ method: "GET", segments: ["login"] }), BASE)?.status, 405);
+    assert.equal(refuseAdminRequest(meta({ method: "POST", segments: ["gifts", "bulk"], headers: new Headers(SAME_ORIGIN) }), BASE), null);
+    assert.equal(refuseAdminRequest(meta({ segments: ["users", "12"] }), BASE), null);
 });

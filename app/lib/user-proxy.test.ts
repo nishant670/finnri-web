@@ -127,3 +127,28 @@ test("a stored token is migrated only when the API accepts it", async () => {
     assert.equal(down.status, 502);
     assert.equal(down.session, null);
 });
+
+const SECRET = "a".repeat(64);
+const guestSignIn = (body: unknown, guestCookie?: string) => request({
+    method: "POST", segments: ["auth", "guest"], headers: new Headers({ "Sec-Fetch-Site": "same-origin" }),
+    body: new TextEncoder().encode(JSON.stringify(body)).buffer as ArrayBuffer, guestCookie,
+});
+
+test("a guest's credentials are kept in the cookie after they sign in", async () => {
+    const result = await forwardUserRequest(guestSignIn({ device_id: "web_1", guest_secret: SECRET }), BASE, fakeFetch(200, { token: "fnr_g", user: {} }).impl);
+    assert.deepEqual(result.guest, { set: `web_1.${SECRET}` });
+});
+
+test("a guest whose browser storage was cleared is the same guest, by the cookie", async () => {
+    const upstream = fakeFetch(200, { token: "fnr_g", user: {} });
+    await forwardUserRequest(guestSignIn({ device_id: "web_new", guest_secret: "b".repeat(64) }, `web_1.${SECRET}`), BASE, upstream.impl);
+    assert.deepEqual(JSON.parse(String(upstream.calls[0].init.body)), { device_id: "web_1", guest_secret: SECRET });
+});
+
+test("refused guest credentials are dropped, and a malformed cookie is ignored", async () => {
+    const refused = await forwardUserRequest(guestSignIn({ device_id: "web_1", guest_secret: SECRET }, `web_1.${SECRET}`), BASE, fakeFetch(401, {}).impl);
+    assert.deepEqual(refused.guest, { clear: true });
+    const upstream = fakeFetch(200, { token: "fnr_g", user: {} });
+    await forwardUserRequest(guestSignIn({ device_id: "web_1", guest_secret: SECRET }, "nonsense"), BASE, upstream.impl);
+    assert.equal(JSON.parse(String(upstream.calls[0].init.body)).device_id, "web_1");
+});

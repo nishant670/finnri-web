@@ -8,8 +8,8 @@ import { buttonPrimary, buttonSecondary, EmptyPanel, ErrorNotice, iconButton, Mo
 import { apiErrorMessage, SplitActivityItem, SplitAPI, SplitBalance, SplitBill, SplitFriend, SplitGroup, SplitSettlement } from "@/app/lib/api";
 import { formatDate, formatMoney, formatRupees } from "@/app/lib/format";
 import { billNet, billPeople, byMonth, groupBalance, groupLedger, personLedger, settlementEffect, type LedgerEntry, type LedgerSettlement } from "@/app/lib/split-ledger";
-import { readJoinedGroupID, withoutJoinedGroup } from "@/app/lib/split-invite";
-import { groupPeopleLabel, groupRoster } from "@/app/lib/split-group-roster";
+import { readJoinedGroupID, readOpenGroupID, withoutGroupParams } from "@/app/lib/split-invite";
+import { groupPeople, groupRoster } from "@/app/lib/split-group-roster";
 import { cn } from "@/app/lib/utils";
 import { useToast } from "@/app/components/ui/Toast";
 import { useAuth } from "@/app/context/AuthContext";
@@ -52,6 +52,26 @@ function ListRow({ selected, onSelect, leading, title, sub, amount }: { selected
             <span className="min-w-0 flex-1"><span className="block truncate text-[15px] font-semibold">{title}</span><span className="block truncate text-[13px] text-muted">{sub}</span></span>
             <Balance amount={amount} className="shrink-0 text-[15px]" />
         </button>
+    );
+}
+
+/** Who is in the group. Reading only: adding and removing people is done in the app. */
+function GroupPeople({ group }: { group: SplitGroup }) {
+    const people = groupPeople(group);
+    if (!people) return <p className="border-b border-border px-4 py-3 text-sm text-muted sm:px-5">The people in this group can’t be shown right now. Refresh to try again.</p>;
+    return (
+        <section aria-label="People in this group" className="border-b border-border px-4 py-3 sm:px-5">
+            <h3 className="text-[13px] font-bold text-muted">People</h3>
+            <ul className="mt-2 flex flex-wrap gap-2">
+                {people.map((person) => (
+                    <li key={person.key} className="flex max-w-full items-center gap-2 rounded-full bg-track py-1 pl-1 pr-3">
+                        <Monogram name={person.name} className="h-7 w-7 text-xs" />
+                        <span className="min-w-0 truncate text-sm font-semibold">{person.name}</span>
+                        {person.isOwner && <span className="shrink-0 text-xs text-muted">Created it</span>}
+                    </li>
+                ))}
+            </ul>
+        </section>
     );
 }
 
@@ -154,16 +174,17 @@ export default function SplitsScreen() {
 
     useEffect(() => { void load(); }, [load]);
 
-    // Arriving from a web invite: say the join worked and open the group,
-    // then strip the param so a refresh is quiet.
+    // Arriving from a web invite: open the group, saying the join worked if
+    // there was one, then strip the param so a refresh is quiet.
     useEffect(() => {
         if (!hasLoaded) return;
         const joinedID = readJoinedGroupID(window.location.search);
-        if (joinedID === null) return;
-        const joined = groups.find((group) => group.id === joinedID);
-        toast({ title: joined ? `You joined ${joined.name}` : "You joined the group" });
-        window.history.replaceState(window.history.state, "", `${window.location.pathname}${withoutJoinedGroup(window.location.search)}`);
-        if (joined) { setTab("groups"); setSelection({ kind: "group", id: joined.id }); }
+        const groupID = joinedID ?? readOpenGroupID(window.location.search);
+        if (groupID === null) return;
+        const arrived = groups.find((group) => group.id === groupID);
+        if (joinedID !== null) toast({ title: arrived ? `You joined ${arrived.name}` : "You joined the group" });
+        window.history.replaceState(window.history.state, "", `${window.location.pathname}${withoutGroupParams(window.location.search)}`);
+        if (arrived) { setTab("groups"); setSelection({ kind: "group", id: arrived.id }); }
     }, [hasLoaded, groups, toast]);
 
     const settlements = useMemo(() => payments.map(asLedgerSettlement).filter((item): item is LedgerSettlement => item !== null), [payments]);
@@ -230,13 +251,14 @@ export default function SplitsScreen() {
                 {selectedPerson ? <Monogram name={selectedPerson.friend.name} className="h-11 w-11 text-base" /> : <span className="grid h-11 w-11 place-items-center rounded-[12px] bg-track text-muted"><Users className="h-5 w-5" /></span>}
                 <div className="min-w-[10rem] flex-1">
                     <h2 className="truncate text-lg font-bold">{selectedPerson ? selectedPerson.friend.name : selectedGroup!.name}</h2>
-                    <p className="truncate text-sm text-muted">{selectedPerson ? balanceWords(selectedPerson.net_balance) : groupPeopleLabel(selectedGroup!)}</p>
+                    <p className="truncate text-sm text-muted">{selectedPerson ? balanceWords(selectedPerson.net_balance) : `${groupRoster(selectedGroup!).size} ${groupRoster(selectedGroup!).size === 1 ? "person" : "people"}`}</p>
                 </div>
                 {selectedPerson && Math.round(selectedPerson.net_balance) !== 0 && <button type="button" onClick={() => setSettleWith({ friend: selectedPerson.friend, balance: selectedPerson.net_balance })} className={cn(buttonSecondary, "max-sm:w-full")}><HandCoins className="h-4 w-4" /> Record a payment</button>}
                 {selectedGroup && <p className="text-sm text-muted">From its bills <Balance amount={groupBalance(selectedGroup.id, bills)} className="ml-1 text-[15px]" /></p>}
                 {selectedGroup && <Link href={`/dashboard/transactions?add=split&group_id=${selectedGroup.id}`} className={cn(buttonPrimary, "max-sm:w-full")}><Plus className="h-4 w-4" /> Add a bill</Link>}
             </div>
             <div className="min-h-0 flex-1 overflow-y-auto">
+                {selectedGroup && <GroupPeople group={selectedGroup} />}
                 <LedgerList entries={ledger} emptyLabel="Nothing shared yet." onOpenBill={setOpenBillID} />
             </div>
         </Panel>

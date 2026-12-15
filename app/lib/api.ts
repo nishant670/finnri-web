@@ -2,6 +2,7 @@ import axios, { AxiosError } from "axios";
 import type { AccountType, PaymentMode } from "@/app/lib/accounts";
 import { clearSignedInUser, hadStoredSession } from "@/app/lib/session-client";
 import type { SettlePage } from "@/app/lib/settle";
+import { listsReader } from "@/app/lib/split-group-roster";
 
 export interface User {
     id: number;
@@ -813,7 +814,20 @@ export const SettleAPI = {
 
 export const SplitAPI = {
     previewInvite: (token: string) => api.get<SplitInvitePreview>(`/v1/split/invites/${encodeURIComponent(token)}/preview`),
-    acceptInvite: (token: string) => api.post(`/v1/split/invites/${encodeURIComponent(token)}/accept`),
+    /**
+     * The ids of the groups this browser's user is in, for the public invite
+     * page. An ended session is an answer here, not an error: the interceptor
+     * would send someone who has just opened an invite to a sign-in page before
+     * they had seen what it was for. A group that no longer lists the reader
+     * does not count: people removed before removal ended access still get it
+     * back here, and they have to join again, not be let straight in.
+     */
+    joinedGroupIDs: async (): Promise<number[] | "signed-out"> => {
+        const response = await api.get<SplitGroup[]>("/v1/split/groups", { timeout: 8000, validateStatus: (status) => status === 200 || status === 401 });
+        return response.status === 401 ? "signed-out" : response.data.filter(listsReader).map((group) => group.id);
+    },
+    /** `user` comes back when `displayName` replaced a guest's generated name. */
+    acceptInvite: (token: string, displayName?: string) => api.post<{ user?: User }>(`/v1/split/invites/${encodeURIComponent(token)}/accept`, displayName ? { display_name: displayName } : undefined),
     listFriends: (status: "active" | "all" = "active") => api.get<SplitFriend[]>("/v1/split/friends", { params: { status } }),
     createFriend: (data: SplitFriendInput) => api.post<SplitFriend>("/v1/split/friends", data),
     updateFriend: (id: number, data: SplitFriendInput) => api.put<SplitFriend>(`/v1/split/friends/${id}`, data),

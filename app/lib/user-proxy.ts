@@ -23,6 +23,41 @@ export const SESSION_COOKIE = "finnri_session";
  */
 export const SESSION_MAX_AGE_SECONDS = 180 * 24 * 60 * 60;
 
+/**
+ * Who a guest is, kept where only this server reads it.
+ *
+ * A guest proves themselves with a device id and secret that the page keeps in
+ * `localStorage`. Safari deletes that after seven days without a visit, so on
+ * an iPhone a guest who joined a trip and came back a fortnight later was a new
+ * guest, outside their own group and listed in it twice once they rejoined. A
+ * cookie set by the server is not cleared that way.
+ */
+export const GUEST_COOKIE = "finnri_guest";
+
+type GuestCredentials = { device_id: string; guest_secret: string };
+
+const GUEST_COOKIE_PATTERN = /^([A-Za-z0-9_-]{1,128})\.([A-Za-z0-9_-]{32,128})$/;
+
+export function readGuestCookie(value: string | undefined): GuestCredentials | null {
+    const match = GUEST_COOKIE_PATTERN.exec(value || "");
+    return match ? { device_id: match[1], guest_secret: match[2] } : null;
+}
+
+function guestCookieValue(credentials: GuestCredentials): string | null {
+    const value = `${credentials.device_id}.${credentials.guest_secret}`;
+    return GUEST_COOKIE_PATTERN.test(value) ? value : null;
+}
+
+function readGuestBody(body: ArrayBuffer | undefined): GuestCredentials | null {
+    if (!body) return null;
+    try {
+        const parsed = JSON.parse(new TextDecoder().decode(body)) as Partial<GuestCredentials>;
+        return typeof parsed.device_id === "string" && typeof parsed.guest_secret === "string" ? { device_id: parsed.device_id, guest_secret: parsed.guest_secret } : null;
+    } catch {
+        return null;
+    }
+}
+
 export type SessionCookieOptions = {
     httpOnly: true;
     secure: boolean;
@@ -99,6 +134,8 @@ export type ProxyRequest = {
     headers: Headers;
     body?: ArrayBuffer;
     sessionToken?: string;
+    /** The `GUEST_COOKIE` value, read only when signing in as a guest. */
+    guestCookie?: string;
 };
 
 /** What the route should do with the cookie: set it, clear it, or leave it. */
@@ -109,6 +146,8 @@ export type ProxyResult = {
     headers: Headers;
     body: BodyInit | null;
     session: SessionChange;
+    /** Present after a guest sign-in: keep these credentials, or drop refused ones. */
+    guest?: SessionChange;
 };
 
 type FetchLike = (url: string, init: RequestInit) => Promise<Response>;
@@ -139,6 +178,13 @@ export async function forwardUserRequest(request: ProxyRequest, base: string, fe
     const init: RequestInit = { method: request.method, headers, cache: "no-store", redirect: "manual" };
     if (request.method !== "GET" && request.method !== "HEAD" && request.body) init.body = request.body;
 
+    // The cookie outlives the page's copy, so it decides which guest this is.
+    let guest: GuestCredentials | null = null;
+    if (path === "auth/guest") {
+        guest = readGuestCookie(request.guestCookie) || readGuestBody(request.body);
+        if (guest) init.body = JSON.stringify(guest);
+    }
+
     let upstream: Response;
     try {
         upstream = await fetchImpl(userBackendURL(base, segments, request.search), init);
@@ -158,7 +204,8 @@ export async function forwardUserRequest(request: ProxyRequest, base: string, fe
         if (payload && typeof payload.token === "string" && payload.token) {
             const token = payload.token;
             delete payload.token;
-            return { status: upstream.status, headers: responseHeaders, body: JSON.stringify(payload), session: { set: token } };
+            const kept = guest && guestCookieValue(guest);
+            return { status: upstream.status, headers: responseHeaders, body: JSON.stringify(payload), session: { set: token }, ...(kept ? { guest: { set: kept } } : {}) };
         }
     }
 
@@ -167,7 +214,9 @@ export async function forwardUserRequest(request: ProxyRequest, base: string, fe
     // never leaves a browser signed in that its owner thinks is signed out.
     if (logout) session = { clear: true };
     else if (upstream.status === 401 && !signIn && request.sessionToken) session = { clear: true };
-    return { status: upstream.status, headers: responseHeaders, body: request.method === "HEAD" ? null : bytes, session };
+    // Refused credentials would be refused every time; let the page's own try next.
+    const refusedGuest = guest !== null && upstream.status === 401 && request.guestCookie;
+    return { status: upstream.status, headers: responseHeaders, body: request.method === "HEAD" ? null : bytes, session, ...(refusedGuest ? { guest: { clear: true as const } } : {}) };
 }
 
 /**

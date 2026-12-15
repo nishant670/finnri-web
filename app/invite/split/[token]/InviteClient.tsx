@@ -2,13 +2,14 @@
 
 import BrandMark from "@/app/components/ui/BrandMark";
 import Link from "next/link";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore, useTransition, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import { ArrowRight, ExternalLink, Loader2, RefreshCw, Users } from "lucide-react";
 import { useAuth } from "@/app/context/AuthContext";
-import { apiErrorMessage, isApiUnreachable, SplitAPI, type SplitInvitePreview } from "@/app/lib/api";
-import { rememberAuthReturnTo } from "@/app/lib/auth-return";
-import { androidInviteIntentURL, invitePlatform, joinedGroupPath, playStoreInviteURL, type InvitePlatform } from "@/app/lib/split-invite";
+import { apiErrorMessage, isApiUnreachable, SessionExpiredError, SplitAPI, type SplitInvitePreview } from "@/app/lib/api";
+import { forgetPendingJoin, hasPendingJoin, rememberAuthReturnTo, rememberPendingJoin } from "@/app/lib/auth-return";
+import { clearSignedInUser } from "@/app/lib/session-client";
+import { androidInviteIntentURL, invitePlatform, isGeneratedName, joinedGroupPath, openGroupPath, playStoreInviteURL, type InvitePlatform } from "@/app/lib/split-invite";
 import { ANDROID_APP_PACKAGE, PLAY_STORE_LISTED, PLAY_STORE_URL } from "@/app/lib/site";
 
 /**
@@ -27,15 +28,29 @@ type Phase =
     | { name: "unavailable" }
     | { name: "unreachable"; message: string };
 
+/** The device does not change while the page is open. */
+const subscribeToNothing = () => () => {};
+
 export default function InviteClient({ token }: { token: string }) {
     const router = useRouter();
-    const { isSignedIn, isLoading: authLoading } = useAuth();
+    const { user, isSignedIn, isLoading: authLoading, loginAsGuest, updateUser } = useAuth();
     const [phase, setPhase] = useState<Phase>({ name: "loading" });
     const [accepting, setAccepting] = useState(false);
     const [acceptError, setAcceptError] = useState("");
-    // Read after mount so the server render and the first client render agree.
-    const [platform, setPlatform] = useState<InvitePlatform>("other");
-    useEffect(() => { setPlatform(invitePlatform(navigator.userAgent, navigator.maxTouchPoints)); }, []);
+    const [sessionEnded, setSessionEnded] = useState(false);
+    const [attempt, setAttempt] = useState(0);
+    const canJoin = isSignedIn && !sessionEnded;
+    // Opening sign-in can take seconds on a phone network. Without a sign that
+    // the tap was taken, people tap again.
+    const [opening, startOpening] = useTransition();
+    const [name, setName] = useState("");
+    const [askedForName, setAskedForName] = useState(false);
+    // True while a join is under way, so signing in as its first step does not
+    // make the page start over.
+    const joining = useRef(false);
+    const unnamed = canJoin && isGeneratedName(user?.username);
+    // "other" on the server and while hydrating, so the two renders agree.
+    const platform = useSyncExternalStore<InvitePlatform>(subscribeToNothing, () => invitePlatform(navigator.userAgent, navigator.maxTouchPoints), () => "other");
     // Android is app-first: one intent link opens the app if it is installed,
     // and otherwise the Play Store with this invite riding along, so the app
     // opens straight into the group after installing and signing in. Anywhere
@@ -44,38 +59,99 @@ export default function InviteClient({ token }: { token: string }) {
     const androidIntent = PLAY_STORE_LISTED && platform === "android" ? androidInviteIntentURL(PLAY_STORE_URL, token, ANDROID_APP_PACKAGE) : null;
     const appFirst = androidIntent !== null;
 
-    const load = useCallback(async () => {
-        setPhase({ name: "loading" });
-        try {
-            const { data } = await SplitAPI.previewInvite(token);
-            setPhase({ name: "ready", invite: data });
-        } catch (error) {
-            setPhase(isApiUnreachable(error)
-                ? { name: "unreachable", message: apiErrorMessage(error, "We could not load this invitation.") }
-                : { name: "unavailable" });
-        }
-    }, [token]);
+    // On Android the app is offered first, so the name waits for a tap there.
+    const namingNow = askedForName || (unnamed && !appFirst);
 
-    useEffect(() => { void load(); }, [load]);
-
-    const continueOnWeb = async () => {
-        const returnPath = `/invite/split/${encodeURIComponent(token)}`;
-        if (!isSignedIn) {
-            rememberAuthReturnTo(returnPath);
-            router.push("/login");
-            return;
-        }
+    const join = useCallback(async (groupID: number, guestName?: string) => {
+        joining.current = true;
         setAccepting(true);
         setAcceptError("");
+        // If the session ends on this very call, signing in again finishes it.
+        rememberPendingJoin(token);
         try {
-            await SplitAPI.acceptInvite(token);
-            router.replace(joinedGroupPath(phase.name === "ready" ? phase.invite.group_id : null));
+            if (guestName && !canJoin) await loginAsGuest();
+            const { data } = await SplitAPI.acceptInvite(token, guestName);
+            if (data.user) updateUser(data.user);
+            forgetPendingJoin();
+            // Still "accepting" on purpose: the page is leaving for the group.
+            router.replace(joinedGroupPath(groupID));
         } catch (error) {
+            joining.current = false;
+            if (!(error instanceof SessionExpiredError)) forgetPendingJoin();
             setAcceptError(apiErrorMessage(error, "Finnri could not join this group."));
-        } finally {
             setAccepting(false);
         }
+    }, [canJoin, loginAsGuest, router, token, updateUser]);
+    // The loading effect starts a join but must not run again because one of
+    // the join's own inputs changed.
+    const latest = useRef({ join, unnamed });
+    useEffect(() => { latest.current = { join, unnamed }; });
+
+    useEffect(() => {
+        if (authLoading || joining.current) return;
+        let cancelled = false;
+        const open = async () => {
+            setPhase({ name: "loading" });
+            // Not knowing who is in the group only costs a needless question,
+            // so a failure here never hides the invite.
+            const membership = isSignedIn ? SplitAPI.joinedGroupIDs().catch(() => null) : Promise.resolve(null);
+            let invite: SplitInvitePreview;
+            try {
+                invite = (await SplitAPI.previewInvite(token)).data;
+            } catch (error) {
+                if (cancelled) return;
+                setPhase(isApiUnreachable(error)
+                    ? { name: "unreachable", message: apiErrorMessage(error, "We could not load this invitation.") }
+                    : { name: "unavailable" });
+                return;
+            }
+            const groups = await membership;
+            if (cancelled) return;
+            // The group's own people, its owner included, have nothing to
+            // accept: the link is simply the way in.
+            if (Array.isArray(groups) && groups.includes(invite.group_id)) {
+                forgetPendingJoin();
+                router.replace(openGroupPath(invite.group_id));
+                return;
+            }
+            if (groups === "signed-out") {
+                // The stored profile outlived its session. Drop it, or the
+                // sign-in page would take it for a signed-in user and leave.
+                clearSignedInUser(localStorage);
+                setSessionEnded(true);
+            }
+            setPhase({ name: "ready", invite });
+            if (!isSignedIn || groups === "signed-out") { router.prefetch("/login"); return; }
+            if (!hasPendingJoin(token)) return;
+            if (latest.current.unnamed) setAskedForName(true);
+            else void latest.current.join(invite.group_id);
+        };
+        void open();
+        return () => { cancelled = true; };
+    }, [attempt, authLoading, isSignedIn, router, token]);
+
+    const openSignIn = () => {
+        rememberPendingJoin(token);
+        rememberAuthReturnTo(`/invite/split/${encodeURIComponent(token)}`);
+        startOpening(() => router.push("/login"));
     };
+
+    const continueOnWeb = () => {
+        if (phase.name !== "ready") return;
+        if (!canJoin) openSignIn();
+        else if (unnamed) setAskedForName(true);
+        else void join(phase.invite.group_id);
+    };
+
+    const joinAsGuest = (event: FormEvent) => {
+        event.preventDefault();
+        if (phase.name !== "ready" || accepting) return;
+        const trimmed = name.trim().replace(/\s+/g, " ");
+        if (!trimmed) { setAcceptError("Enter your name so the group knows who you are."); return; }
+        void join(phase.invite.group_id, trimmed);
+    };
+
+    const busy = accepting || opening;
 
     return (
         <main className="font-body grid min-h-screen place-items-center bg-background px-5 py-12 text-foreground">
@@ -121,22 +197,33 @@ export default function InviteClient({ token }: { token: string }) {
 
                     {acceptError && <p role="alert" className="mt-5 rounded-2xl bg-negative/10 p-4 text-sm font-semibold text-negative">{acceptError}</p>}
 
-                    {phase.name === "ready" && (appFirst ? (
+                    {phase.name === "ready" && (namingNow ? (
+                        <form onSubmit={joinAsGuest} className="mt-8 grid gap-3 text-left">
+                            <label className="block">
+                                <span className="text-sm font-semibold text-muted">Your name</span>
+                                <input autoFocus value={name} onChange={(event) => { setName(event.target.value); setAcceptError(""); }} maxLength={40} autoComplete="name" autoCapitalize="words" enterKeyHint="go" placeholder="What the group calls you" className="mt-1 h-14 w-full rounded-2xl border border-border bg-background px-4 text-base outline-none transition focus:border-accent/60 focus:ring-4 focus:ring-accent/10" />
+                            </label>
+                            <button disabled={busy} className="inline-flex min-h-14 items-center justify-center gap-2 rounded-full bg-accent px-6 font-bold text-on-accent disabled:opacity-60">{accepting ? <Loader2 className="h-5 w-5 animate-spin" aria-label="Joining" /> : <>Join as a guest<ArrowRight className="h-4 w-4" /></>}</button>
+                            <p className="text-center text-sm leading-6 text-muted">As a guest, the group opens only in this browser. Sign in with Google any time to keep it on all your devices.</p>
+                            {!canJoin && <button type="button" disabled={busy} onClick={openSignIn} className="inline-flex min-h-12 items-center justify-center gap-2 text-sm font-bold text-eyebrow hover:underline disabled:opacity-60">{opening ? <Loader2 className="h-5 w-5 animate-spin" aria-label="Opening sign-in" /> : "Sign in instead"}</button>}
+                        </form>
+                    ) : appFirst ? (
                         <div className="mt-8 grid gap-3">
                             <a href={androidIntent} className="inline-flex min-h-14 items-center justify-center gap-2 rounded-full bg-accent px-6 font-bold text-on-accent">Join in the Finnri app <ExternalLink className="h-4 w-4" /></a>
                             <p className="text-sm leading-6 text-muted">No app yet? This takes you to Google Play. Install and sign in, and Finnri asks you to join this group.</p>
-                            <button disabled={accepting || authLoading} onClick={() => void continueOnWeb()} className="inline-flex min-h-12 items-center justify-center gap-2 rounded-full px-6 text-sm font-bold text-eyebrow hover:underline disabled:opacity-60">{accepting ? <Loader2 className="h-5 w-5 animate-spin" /> : isSignedIn ? "Join on the web instead" : "Sign in and continue on the web instead"}</button>
+                            <button disabled={busy || authLoading} onClick={continueOnWeb} className="inline-flex min-h-12 items-center justify-center gap-2 rounded-full px-6 text-sm font-bold text-eyebrow hover:underline disabled:opacity-60">{busy ? <Loader2 className="h-5 w-5 animate-spin" /> : canJoin ? "Join on the web instead" : "Sign in and continue on the web instead"}</button>
                         </div>
                     ) : (
                         <div className="mt-8 grid gap-3">
-                            <button disabled={accepting || authLoading} onClick={() => void continueOnWeb()} className="inline-flex min-h-14 items-center justify-center gap-2 rounded-full bg-accent px-6 font-bold text-on-accent disabled:opacity-60">{accepting ? <Loader2 className="h-5 w-5 animate-spin" /> : isSignedIn ? "Join on the web" : "Sign in and join on the web"}<ArrowRight className="h-4 w-4" /></button>
+                            <button disabled={busy || authLoading} onClick={continueOnWeb} className="inline-flex min-h-14 items-center justify-center gap-2 rounded-full bg-accent px-6 font-bold text-on-accent disabled:opacity-60">{busy ? <Loader2 className="h-5 w-5 animate-spin" aria-label={opening ? "Opening sign-in" : "Joining"} /> : <>{canJoin ? "Join on the web" : "Sign in and join on the web"}<ArrowRight className="h-4 w-4" /></>}</button>
+                            {!canJoin && <button type="button" disabled={busy || authLoading} onClick={() => setAskedForName(true)} className="inline-flex min-h-14 items-center justify-center rounded-full border border-border px-6 font-bold disabled:opacity-60">Join as a guest</button>}
                             <p className="text-sm leading-6 text-muted">No app needed. See the group&apos;s expenses, add your own and settle up from any browser.</p>
                         </div>
                     ))}
 
                     {phase.name === "unreachable" && (
                         <div className="mt-8 grid gap-3">
-                            <button onClick={() => void load()} className="inline-flex min-h-14 items-center justify-center gap-2 rounded-full bg-accent px-6 font-bold text-on-accent">Try again <RefreshCw className="h-4 w-4" /></button>
+                            <button onClick={() => setAttempt((count) => count + 1)} className="inline-flex min-h-14 items-center justify-center gap-2 rounded-full bg-accent px-6 font-bold text-on-accent">Try again <RefreshCw className="h-4 w-4" /></button>
                             {/* Worth offering even without a preview: the app holds the
                                 token and can resolve the invite on its own network. */}
                             {appFirst && <a href={androidIntent} className="inline-flex min-h-14 items-center justify-center gap-2 rounded-full border border-border px-6 font-bold">Open in the Finnri app <ExternalLink className="h-4 w-4" /></a>}

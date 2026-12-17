@@ -136,7 +136,30 @@ export type ProxyRequest = {
     sessionToken?: string;
     /** The `GUEST_COOKIE` value, read only when signing in as a guest. */
     guestCookie?: string;
+    /**
+     * The browser's address as the host saw it, and the secret shared with
+     * the API (`WEB_PROXY_SECRET` on both). Every request here reaches the API
+     * from this server's address, so without them the API would count all
+     * web guests as one network for its guest-trial cap. Sent only together.
+     */
+    clientIP?: string;
+    proxySecret?: string;
 };
+
+/** The headers the API reads with `WEB_PROXY_SECRET` (finnri-api `guestTrialClientIP`). */
+export const PROXY_CLIENT_IP_HEADER = "x-finnri-client-ip";
+export const PROXY_SECRET_HEADER = "x-finnri-proxy-secret";
+
+/**
+ * The browser's address from the host's headers. Vercel sets `x-real-ip` and
+ * the first `x-forwarded-for` entry itself, overwriting what a client sends.
+ * Anything that isn't a plain IPv4 or IPv6 address is dropped.
+ */
+export function clientIPFromHeaders(headers: Headers): string | undefined {
+    const candidate = (headers.get("x-real-ip") || headers.get("x-forwarded-for")?.split(",")[0] || "").trim();
+    if (!candidate || candidate.length > 45) return undefined;
+    return /^[0-9a-fA-F:.]+$/.test(candidate) && (candidate.includes(".") || candidate.includes(":")) ? candidate : undefined;
+}
 
 /** What the route should do with the cookie: set it, clear it, or leave it. */
 export type SessionChange = { set: string } | { clear: true } | null;
@@ -174,6 +197,10 @@ export async function forwardUserRequest(request: ProxyRequest, base: string, fe
     // proof that this browser owns that guest (`readGuestUpgradeProof` in
     // finnri-api `internal/http/auth.go`).
     if (request.sessionToken) headers.set("Authorization", `Bearer ${request.sessionToken}`);
+    if (request.proxySecret && request.clientIP) {
+        headers.set(PROXY_CLIENT_IP_HEADER, request.clientIP);
+        headers.set(PROXY_SECRET_HEADER, request.proxySecret);
+    }
 
     const init: RequestInit = { method: request.method, headers, cache: "no-store", redirect: "manual" };
     if (request.method !== "GET" && request.method !== "HEAD" && request.body) init.body = request.body;

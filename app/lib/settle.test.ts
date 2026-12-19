@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { buildUpiURL, itemsTotalNote, claimedLine, noUpiLine, payNudgeLine, settleDate, settledLine, settleFailure, settleHeading, settleMoney, sourceFootnote, upiAmount } from "./settle";
+import { buildUpiURL, itemsTotalNote, claimedLine, NO_RUSH_LINE, noUpiLine, payNudgeLine, settleDate, settledLine, settleFailure, settleHeading, settleMoney, sourceFootnote, upiAmount } from "./settle";
 
 test("settle money uses Indian grouping and always two paise digits", () => {
     assert.equal(settleMoney("1500.00"), "₹1,500");
@@ -29,10 +29,17 @@ test("the UPI link drops pn without a name and encodes odd characters", () => {
 });
 
 test("heading greets by name and falls back without names", () => {
-    assert.equal(settleHeading({ owner_name: "Nishant", friend_name: "Rahul", amount: "1500.00" }), "Hi Rahul, you owe Nishant ₹1,500");
-    assert.equal(settleHeading({ owner_name: "Nishant", friend_name: "", amount: "1500.00" }), "You owe Nishant ₹1,500");
-    assert.equal(settleHeading({ owner_name: "", friend_name: "Rahul", amount: "150000.00" }), "Hi Rahul, you owe your friend ₹1,50,000");
-    assert.equal(settleHeading({ owner_name: " ", friend_name: " ", amount: "10" }), "You owe your friend ₹10");
+    assert.equal(settleHeading({ owner_name: "Nishant", friend_name: "Rahul", amount: "1500.00" }), "Hi Rahul, your share with Nishant is ₹1,500");
+    assert.equal(settleHeading({ owner_name: "Nishant", friend_name: "", amount: "1500.00" }), "Your share with Nishant is ₹1,500");
+    assert.equal(settleHeading({ owner_name: "", friend_name: "Rahul", amount: "150000.00" }), "Hi Rahul, your share with your friend is ₹1,50,000");
+    assert.equal(settleHeading({ owner_name: " ", friend_name: " ", amount: "10" }), "Your share with your friend is ₹10");
+});
+
+test("nothing on the page says owe or overdue (SPL-AUTOREMIND)", () => {
+    const page = { owner_name: "Nishant", friend_name: "Rahul", amount: "1500.00" };
+    for (const line of [settleHeading(page), NO_RUSH_LINE, payNudgeLine(page), noUpiLine(page), claimedLine(page)]) {
+        assert.ok(!/\bowe|overdue/i.test(line), line);
+    }
 });
 
 test("state lines name the owner or say your friend", () => {

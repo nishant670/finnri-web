@@ -146,6 +146,9 @@ export type ProxyRequest = {
     proxySecret?: string;
 };
 
+/** Tells the API a request came from the website (finnri-api `clientInfoFromRequest`). */
+export const CLIENT_PLATFORM_HEADER = "x-finnri-platform";
+
 /** The headers the API reads with `WEB_PROXY_SECRET` (finnri-api `guestTrialClientIP`). */
 export const PROXY_CLIENT_IP_HEADER = "x-finnri-client-ip";
 export const PROXY_SECRET_HEADER = "x-finnri-proxy-secret";
@@ -197,6 +200,11 @@ export async function forwardUserRequest(request: ProxyRequest, base: string, fe
     // proof that this browser owns that guest (`readGuestUpgradeProof` in
     // finnri-api `internal/http/auth.go`).
     if (request.sessionToken) headers.set("Authorization", `Bearer ${request.sessionToken}`);
+    // The API records which app or browser each person uses (finnri-api
+    // `recordUserClient`). From this server it would see no browser at all, so
+    // say it's the website: friendly split reminders go only to people on an
+    // app or site that can open them.
+    headers.set(CLIENT_PLATFORM_HEADER, "web");
     if (request.proxySecret && request.clientIP) {
         headers.set(PROXY_CLIENT_IP_HEADER, request.clientIP);
         headers.set(PROXY_SECRET_HEADER, request.proxySecret);

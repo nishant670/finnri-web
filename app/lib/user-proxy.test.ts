@@ -165,6 +165,12 @@ test("the browser's address goes to the API only with the shared secret", async 
     assert.equal(sentHeaders(noSecret.calls[0]).get("x-finnri-proxy-secret"), null);
 });
 
+test("the API is told every request is from the website, whatever the page says", async () => {
+    const upstream = fakeFetch(200, {});
+    await forwardUserRequest(request({ headers: new Headers({ "X-Finnri-Platform": "android" }) }), BASE, upstream.impl);
+    assert.equal(sentHeaders(upstream.calls[0]).get("x-finnri-platform"), "web");
+});
+
 test("a page can't send its own client address or secret", async () => {
     const upstream = fakeFetch(200, {});
     await forwardUserRequest(

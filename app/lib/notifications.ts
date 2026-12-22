@@ -24,6 +24,13 @@ export function notificationDestination(actionURL?: string): string | null {
     if (/^\/split\/groups\/\d+$/.test(actionURL) || /^\/invite\/split\/[A-Za-z0-9_-]+$/.test(actionURL)) {
         return "/dashboard/splits";
     }
+    // Friendly split reminders (SPL-AUTOREMIND): a reminder from Finnri opens
+    // that friend (`/split/friends/:id`), the nudge to send one opens Remind
+    // for them (`/split/friends/:id/remind`). The website has neither screen,
+    // so both land on Splits; `/split` is the reminder with no friend row.
+    if (/^\/split\/?$/.test(actionURL) || /^\/split\/friends\/\d+(\/remind)?\/?$/.test(actionURL)) {
+        return "/dashboard/splits";
+    }
     if (actionURL.startsWith("/dashboard")) return actionURL;
 
     return "/dashboard";

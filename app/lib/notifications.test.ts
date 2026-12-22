@@ -14,6 +14,14 @@ test("current backend notification paths reach their nearest web destination", (
     assert.equal(notificationDestination("/invite/split/token_1"), "/dashboard/splits");
 });
 
+test("friendly split reminders and the nudge to send one open Splits", () => {
+    assert.equal(notificationDestination("/split/friends/12"), "/dashboard/splits");
+    assert.equal(notificationDestination("/split/friends/12/remind"), "/dashboard/splits");
+    assert.equal(notificationDestination("/split"), "/dashboard/splits");
+    assert.equal(notificationDestination("/split/friends/abc"), "/dashboard");
+    assert.equal(notificationDestination("/split/friends/12/remind/extra"), "/dashboard");
+});
+
 test("monthly reviews preserve the complete calendar month", () => {
     assert.equal(notificationDestination("/monthly-review/2028-02"), "/dashboard/reports?range=custom&start_date=2028-02-01&end_date=2028-02-29");
 });

@@ -107,12 +107,19 @@ export function ownerLabelStart(page: Pick<SettlePage, "owner_name">): string {
     return label.charAt(0).toUpperCase() + label.slice(1);
 }
 
-/** "Hi Rahul, you owe Nishant ₹1,500", dropping the greeting without a name. */
+/**
+ * "Hi Rahul, your share with Nishant is ₹1,500", dropping the greeting without
+ * a name. Friendly and guilt-free for both people (SPL-AUTOREMIND, owner 19 Dec
+ * 2026): never "you owe".
+ */
 export function settleHeading(page: Pick<SettlePage, "owner_name" | "friend_name" | "amount">): string {
     const friend = firstWord(page.friend_name);
-    const owes = `you owe ${ownerLabel(page)} ${settleMoney(page.amount)}`;
-    return friend ? `Hi ${friend}, ${owes}` : owes.charAt(0).toUpperCase() + owes.slice(1);
+    const share = `your share with ${ownerLabel(page)} is ${settleMoney(page.amount)}`;
+    return friend ? `Hi ${friend}, ${share}` : share.charAt(0).toUpperCase() + share.slice(1);
 }
+
+/** Under the heading: no hurry, from either side. */
+export const NO_RUSH_LINE = "No rush. Settle whenever it suits you.";
 
 export function settledLine(page: Pick<SettlePage, "owner_name">): string {
     return `You're all settled up with ${ownerLabel(page)}. 🎉`;

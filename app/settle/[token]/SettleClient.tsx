@@ -11,6 +11,7 @@ import {
     buildUpiURL,
     claimedLine,
     GONE_LINE,
+    NO_RUSH_LINE,
     TOLD_LINE,
     noUpiLine,
     payNudgeLine,
@@ -133,6 +134,7 @@ export default function SettleClient({ token }: { token: string }) {
                         <>
                             <p className="text-xs font-bold uppercase tracking-[0.14em] text-eyebrow">Settle up</p>
                             <h1 className="mt-3 text-3xl font-bold leading-tight font-display">{settleHeading(phase.page)}</h1>
+                            <p className="mt-2 text-sm text-muted">{NO_RUSH_LINE}</p>
 
                             {phase.page.items.length > 0 && (
                                 <div className="mt-6">

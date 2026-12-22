@@ -1,6 +1,6 @@
 import { cookies } from "next/headers";
 import { NextRequest, NextResponse } from "next/server";
-import { forwardUserRequest, GUEST_COOKIE, SESSION_COOKIE, sessionCookieOptions } from "@/app/lib/user-proxy";
+import { clientIPFromHeaders, forwardUserRequest, GUEST_COOKIE, SESSION_COOKIE, sessionCookieOptions } from "@/app/lib/user-proxy";
 
 // Every web-dashboard call to the API goes through here, so the session token
 // stays in an httpOnly cookie and never reaches page scripts. The logic lives
@@ -24,6 +24,8 @@ async function handle(request: NextRequest, context: { params: Promise<{ path: s
             body: hasBody ? await request.arrayBuffer() : undefined,
             sessionToken: cookieStore.get(SESSION_COOKIE)?.value,
             guestCookie: cookieStore.get(GUEST_COOKIE)?.value,
+            clientIP: clientIPFromHeaders(request.headers),
+            proxySecret: process.env.WEB_PROXY_SECRET?.trim() || undefined,
         },
         apiBase(),
         fetch,

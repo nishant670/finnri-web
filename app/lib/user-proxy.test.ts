@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { forwardUserRequest, isForwardablePath, sessionCookieOptions, verifyLegacyToken, type ProxyRequest } from "./user-proxy";
+import { clientIPFromHeaders, forwardUserRequest, isForwardablePath, sessionCookieOptions, verifyLegacyToken, type ProxyRequest } from "./user-proxy";
 
 const BASE = "https://api.example.test";
 const SELF = "https://finnri.example.test";
@@ -151,4 +151,40 @@ test("refused guest credentials are dropped, and a malformed cookie is ignored",
     const upstream = fakeFetch(200, { token: "fnr_g", user: {} });
     await forwardUserRequest(guestSignIn({ device_id: "web_1", guest_secret: SECRET }, "nonsense"), BASE, upstream.impl);
     assert.equal(JSON.parse(String(upstream.calls[0].init.body)).device_id, "web_1");
+});
+
+test("the browser's address goes to the API only with the shared secret", async () => {
+    const withSecret = fakeFetch(200, {});
+    await forwardUserRequest(request({ clientIP: "203.0.113.9", proxySecret: "s3cret" }), BASE, withSecret.impl);
+    assert.equal(sentHeaders(withSecret.calls[0]).get("x-finnri-client-ip"), "203.0.113.9");
+    assert.equal(sentHeaders(withSecret.calls[0]).get("x-finnri-proxy-secret"), "s3cret");
+
+    const noSecret = fakeFetch(200, {});
+    await forwardUserRequest(request({ clientIP: "203.0.113.9" }), BASE, noSecret.impl);
+    assert.equal(sentHeaders(noSecret.calls[0]).get("x-finnri-client-ip"), null);
+    assert.equal(sentHeaders(noSecret.calls[0]).get("x-finnri-proxy-secret"), null);
+});
+
+test("the API is told every request is from the website, whatever the page says", async () => {
+    const upstream = fakeFetch(200, {});
+    await forwardUserRequest(request({ headers: new Headers({ "X-Finnri-Platform": "android" }) }), BASE, upstream.impl);
+    assert.equal(sentHeaders(upstream.calls[0]).get("x-finnri-platform"), "web");
+});
+
+test("a page can't send its own client address or secret", async () => {
+    const upstream = fakeFetch(200, {});
+    await forwardUserRequest(
+        request({ headers: new Headers({ "X-Finnri-Client-IP": "198.51.100.1", "X-Finnri-Proxy-Secret": "guess" }) }),
+        BASE,
+        upstream.impl,
+    );
+    assert.equal(sentHeaders(upstream.calls[0]).get("x-finnri-client-ip"), null);
+    assert.equal(sentHeaders(upstream.calls[0]).get("x-finnri-proxy-secret"), null);
+});
+
+test("the client address comes from the host's headers, and only an address", () => {
+    assert.equal(clientIPFromHeaders(new Headers({ "x-real-ip": "203.0.113.5" })), "203.0.113.5");
+    assert.equal(clientIPFromHeaders(new Headers({ "x-forwarded-for": "2401:4900::1, 10.0.0.1" })), "2401:4900::1");
+    assert.equal(clientIPFromHeaders(new Headers({ "x-real-ip": "not an address" })), undefined);
+    assert.equal(clientIPFromHeaders(new Headers()), undefined);
 });

@@ -702,6 +702,12 @@ export function isApiUnreachable(error: unknown) {
     return error.response.status === 502 && payload?.error === "backend_unavailable";
 }
 
+/** Whether the API said a split invite link has run out (they work for 3 days). */
+export function isInviteExpired(error: unknown) {
+    if (!axios.isAxiosError(error) || error.response?.status !== 410) return false;
+    return (error.response.data as { error?: unknown } | undefined)?.error === "split_group_invite_expired";
+}
+
 export function apiErrorMessage(error: unknown, fallback: string) {
     if (error instanceof SessionExpiredError) return "";
     if (error instanceof EntitlementError) {
@@ -814,6 +820,16 @@ export const SettleAPI = {
 
 export const SplitAPI = {
     previewInvite: (token: string) => api.get<SplitInvitePreview>(`/v1/split/invites/${encodeURIComponent(token)}/preview`),
+    /**
+     * The same invite, asked for as the signed-in reader. The API answers this
+     * one after a link has expired for people already in the group, and for a
+     * short while for anyone, so opening a link in time and then signing in
+     * does not end in "expired".
+     */
+    openInvite: async (token: string): Promise<SplitInvitePreview> => {
+        const { data } = await api.get<{ token: string; group: { id: number; name: string }; owner_name: string; member_count: number; status: string; expires_at?: string | null }>(`/v1/split/invites/${encodeURIComponent(token)}`);
+        return { token: data.token, group_id: data.group.id, group_name: data.group.name, owner_name: data.owner_name, member_count: data.member_count, status: data.status, expires_at: data.expires_at };
+    },
     /**
      * The ids of the groups this browser's user is in, for the public invite
      * page. An ended session is an answer here, not an error: the interceptor

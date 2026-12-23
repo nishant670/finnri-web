@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { sanitizeSentryBreadcrumb, sanitizeSentryEvent } from "./sentry-privacy";
+import { sanitizeSentryBreadcrumb, sanitizeSentryEvent, scrubSentryText, siteEnvironment } from "./sentry-privacy";
 
 test("Sentry events redact finance and identity fields while keeping useful context", () => {
     const event = sanitizeSentryEvent({
@@ -36,4 +36,24 @@ test("Sentry drops console breadcrumbs and redacts the rest", () => {
         sanitizeSentryBreadcrumb({ category: "navigation", data: { token: "secret", screen: "home" } }),
         { category: "navigation", data: { token: "[redacted]", screen: "home" } },
     );
+});
+
+test("Searches, invite tokens, amounts and contacts are taken out of text", () => {
+    assert.equal(scrubSentryText("GET https://api.finnri.app/v1/entries?q=zomato failed"), "GET https://api.finnri.app/v1/entries failed");
+    assert.equal(scrubSentryText("/invite/split/aB3dE5fG7hJ9kL1m"), "/invite/split/[id]");
+    assert.equal(scrubSentryText("saved ₹2,499.50 for priya@okhdfc"), "saved [amount] for [contact]");
+    const event = sanitizeSentryEvent({ message: "Rs 500 lost", exception: { values: [{ value: "bad ₹1,200" }] } });
+    assert.equal(event.message, "[amount] lost");
+    assert.equal(event.exception.values[0].value, "bad [amount]");
+    assert.deepEqual(
+        sanitizeSentryBreadcrumb({ category: "navigation", data: { to: "/dashboard/transactions?q=rent" } }),
+        { category: "navigation", data: { to: "/dashboard/transactions" } },
+    );
+});
+
+test("Staging never reports as production", () => {
+    assert.equal(siteEnvironment("finnri.app"), "production");
+    assert.equal(siteEnvironment("staging.finnri.app"), "staging");
+    assert.equal(siteEnvironment("finnri-web-git-x.vercel.app"), "staging");
+    assert.equal(siteEnvironment("localhost"), "development");
 });

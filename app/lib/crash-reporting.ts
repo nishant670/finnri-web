@@ -20,6 +20,9 @@ export function initBrowserCrashReporting() {
         replaysSessionSampleRate: 0,
         replaysOnErrorSampleRate: 0,
         sendDefaultPii: false,
+        // Its "session" ping goes out on every page view; the privacy page
+        // promises a report only when something fails.
+        integrations: (defaults) => defaults.filter(({ name }) => name !== "BrowserSession"),
         // Being offline or leaving the page is not a bug to fix.
         ignoreErrors: ["Failed to fetch", "Load failed", "NetworkError", "AbortError"],
         // Browser extensions break in the page's name; only our own code counts.

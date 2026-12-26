@@ -6,18 +6,20 @@ import { useCallback, useEffect, useRef, useState, useSyncExternalStore, useTran
 import { useRouter } from "next/navigation";
 import { ArrowRight, ExternalLink, Loader2, RefreshCw, Users } from "lucide-react";
 import { useAuth } from "@/app/context/AuthContext";
-import { apiErrorMessage, isApiUnreachable, SessionExpiredError, SplitAPI, type SplitInvitePreview } from "@/app/lib/api";
+import { apiErrorMessage, isApiUnreachable, isInviteExpired, SessionExpiredError, SplitAPI, type SplitInvitePreview } from "@/app/lib/api";
 import { forgetPendingJoin, hasPendingJoin, rememberAuthReturnTo, rememberPendingJoin } from "@/app/lib/auth-return";
 import { clearSignedInUser } from "@/app/lib/session-client";
 import { androidInviteIntentURL, invitePlatform, isGeneratedName, joinedGroupPath, openGroupPath, playStoreInviteURL, type InvitePlatform } from "@/app/lib/split-invite";
 import { ANDROID_APP_PACKAGE, PLAY_STORE_LISTED, PLAY_STORE_URL } from "@/app/lib/site";
 
 /**
- * Two different failures reach this screen and they are not interchangeable.
+ * Three different failures reach this screen and they are not interchangeable.
  *
- * "unavailable" is the server's verdict: the token is revoked, expired, or was
- * never real. "unreachable" is no verdict at all — the recipient is on a train,
- * or the API is down. Reporting the second as the first tells someone holding a
+ * "expired" is a link past its 3 days: the group is still there, and a new link
+ * from the same friend fixes it. "unavailable" is the server's other verdict:
+ * the token is revoked or was never real. "unreachable" is no verdict at all —
+ * the recipient is on a train, or the API is down. Reporting that as one of the
+ * others tells someone holding a
  * perfectly good invite that it is dead, and they will not open it again. This
  * is the most-shared page in the product, opened by people who do not yet have
  * an account, so it is also the one place where being wrong costs a user.
@@ -25,6 +27,7 @@ import { ANDROID_APP_PACKAGE, PLAY_STORE_LISTED, PLAY_STORE_URL } from "@/app/li
 type Phase =
     | { name: "loading" }
     | { name: "ready"; invite: SplitInvitePreview }
+    | { name: "expired" }
     | { name: "unavailable" }
     | { name: "unreachable"; message: string };
 
@@ -78,8 +81,9 @@ export default function InviteClient({ token }: { token: string }) {
         } catch (error) {
             joining.current = false;
             if (!(error instanceof SessionExpiredError)) forgetPendingJoin();
-            setAcceptError(apiErrorMessage(error, "Finnri could not join this group."));
             setAccepting(false);
+            if (isInviteExpired(error)) { setPhase({ name: "expired" }); return; }
+            setAcceptError(apiErrorMessage(error, "Finnri could not join this group."));
         }
     }, [canJoin, loginAsGuest, router, token, updateUser]);
     // The loading effect starts a join but must not run again because one of
@@ -95,21 +99,28 @@ export default function InviteClient({ token }: { token: string }) {
             // Not knowing who is in the group only costs a needless question,
             // so a failure here never hides the invite.
             const membership = isSignedIn ? SplitAPI.joinedGroupIDs().catch(() => null) : Promise.resolve(null);
-            let invite: SplitInvitePreview;
+            let invite: SplitInvitePreview | null = null;
             try {
-                invite = (await SplitAPI.previewInvite(token)).data;
+                invite = (await SplitAPI.previewInvite(token).catch(async (error) => {
+                    // An expired link still opens for the group's own people,
+                    // and for somebody back from signing in.
+                    if (!isInviteExpired(error) || !isSignedIn || (await membership) === "signed-out") throw error;
+                    return { data: await SplitAPI.openInvite(token) };
+                })).data;
             } catch (error) {
                 if (cancelled) return;
-                setPhase(isApiUnreachable(error)
-                    ? { name: "unreachable", message: apiErrorMessage(error, "We could not load this invitation.") }
-                    : { name: "unavailable" });
-                return;
+                if (!isInviteExpired(error)) {
+                    setPhase(isApiUnreachable(error)
+                        ? { name: "unreachable", message: apiErrorMessage(error, "We could not load this invitation.") }
+                        : { name: "unavailable" });
+                    return;
+                }
             }
             const groups = await membership;
             if (cancelled) return;
             // The group's own people, its owner included, have nothing to
             // accept: the link is simply the way in.
-            if (Array.isArray(groups) && groups.includes(invite.group_id)) {
+            if (invite && Array.isArray(groups) && groups.includes(invite.group_id)) {
                 forgetPendingJoin();
                 router.replace(openGroupPath(invite.group_id));
                 return;
@@ -119,6 +130,11 @@ export default function InviteClient({ token }: { token: string }) {
                 // sign-in page would take it for a signed-in user and leave.
                 clearSignedInUser(localStorage);
                 setSessionEnded(true);
+            }
+            if (!invite) {
+                forgetPendingJoin();
+                setPhase({ name: "expired" });
+                return;
             }
             setPhase({ name: "ready", invite });
             if (!isSignedIn || groups === "signed-out") { router.prefetch("/login"); return; }
@@ -131,7 +147,7 @@ export default function InviteClient({ token }: { token: string }) {
     }, [attempt, authLoading, isSignedIn, router, token]);
 
     const openSignIn = () => {
-        rememberPendingJoin(token);
+        if (phase.name === "ready") rememberPendingJoin(token);
         rememberAuthReturnTo(`/invite/split/${encodeURIComponent(token)}`);
         startOpening(() => router.push("/login"));
     };
@@ -188,10 +204,17 @@ export default function InviteClient({ token }: { token: string }) {
                         </>
                     )}
 
+                    {phase.name === "expired" && (
+                        <>
+                            <h1 className="mt-7 text-3xl font-bold font-display">This invite link has expired.</h1>
+                            <p className="mx-auto mt-4 max-w-md leading-7 text-muted">A link to join a group works for 3 days. Ask your friend to share a new one.</p>
+                        </>
+                    )}
+
                     {phase.name === "unavailable" && (
                         <>
                             <h1 className="mt-7 text-3xl font-bold font-display">This invite is no longer available.</h1>
-                            <p className="mx-auto mt-4 max-w-md leading-7 text-muted">It may have been revoked or already used. Ask the sender for a new Finnri split-group link.</p>
+                            <p className="mx-auto mt-4 max-w-md leading-7 text-muted">It may have been removed. Ask the sender for a new Finnri split-group link.</p>
                         </>
                     )}
 
@@ -230,7 +253,20 @@ export default function InviteClient({ token }: { token: string }) {
                         </div>
                     )}
 
-                    {phase.name === "unavailable" && (
+                    {/* Somebody who joined already may be holding only this link.
+                        Signed in, they never get here. */}
+                    {phase.name === "expired" && !canJoin && (
+                        <div className="mt-8 grid gap-3">
+                            <p className="text-sm leading-6 text-muted">Already in the group? Your place is safe.</p>
+                            {appFirst ? (
+                                <a href={androidIntent} className="inline-flex min-h-14 items-center justify-center gap-2 rounded-full border border-border px-6 font-bold">Open it in the Finnri app <ExternalLink className="h-4 w-4" /></a>
+                            ) : (
+                                <button type="button" disabled={busy} onClick={openSignIn} className="inline-flex min-h-14 items-center justify-center gap-2 rounded-full border border-border px-6 font-bold disabled:opacity-60">{opening ? <Loader2 className="h-5 w-5 animate-spin" aria-label="Opening sign-in" /> : <>Sign in to open it<ArrowRight className="h-4 w-4" /></>}</button>
+                            )}
+                        </div>
+                    )}
+
+                    {(phase.name === "unavailable" || (phase.name === "expired" && canJoin)) && (
                         <div className="mt-8 grid gap-3">
                             <Link href="/" className="inline-flex min-h-14 items-center justify-center gap-2 rounded-full border border-border px-6 font-bold">See what Finnri does <ArrowRight className="h-4 w-4" /></Link>
                         </div>
@@ -245,7 +281,7 @@ export default function InviteClient({ token }: { token: string }) {
                         there it would only repeat the main button. An iPhone cannot
                         install the Android app, so it gets the web link instead. */}
                     {phase.name !== "loading" && !(phase.name === "ready" && (appFirst || platform === "ios")) && (PLAY_STORE_LISTED && platform !== "ios" ? (
-                        <a href={phase.name === "unavailable" ? PLAY_STORE_URL : playStoreInviteURL(PLAY_STORE_URL, token)} target="_blank" rel="noreferrer" className="mt-5 inline-flex min-h-12 items-center justify-center text-sm font-bold text-eyebrow hover:underline">Get Finnri on Google Play</a>
+                        <a href={phase.name === "unavailable" || phase.name === "expired" ? PLAY_STORE_URL : playStoreInviteURL(PLAY_STORE_URL, token)} target="_blank" rel="noreferrer" className="mt-5 inline-flex min-h-12 items-center justify-center text-sm font-bold text-eyebrow hover:underline">Get Finnri on Google Play</a>
                     ) : (
                         <Link href="/login" className="mt-5 inline-flex min-h-12 items-center justify-center text-sm font-bold text-eyebrow hover:underline">Use Finnri on the web</Link>
                     ))}

@@ -13,15 +13,20 @@ const PROFILE = { id: 1, uuid: "00000000-0000-4000-8000-000000000001", username:
  * The split half of the API, answered in the browser so each test owns its own
  * membership. Sign-in still goes through the real proxy to e2e/mock-api.mjs.
  */
-async function mockSplits(page: Page, start: { signedIn: boolean; member: boolean }) {
-    const state = { ...start, accepts: 0, joinedAs: "" };
+async function mockSplits(page: Page, start: { signedIn: boolean; member: boolean; expired?: "for newcomers" | "just now" }) {
+    // "just now": past its 3 days, but the API still lets a signed-in reader finish.
+    const state = { expired: "" as string | undefined, ...start, accepts: 0, joinedAs: "" };
+    const gone = { error: "split_group_invite_expired", message: "This invite link has expired. Ask your friend for a new one." };
     page.on("response", (response) => { if (response.url().endsWith("/api/v1/auth/guest") && response.ok()) state.signedIn = true; });
     await page.route("**/api/v1/split/**", async (route) => {
         const url = new URL(route.request().url());
         const path = url.pathname.replace("/api/v1/split", "");
         const json = (body: unknown, status = 200) => route.fulfill({ status, json: body });
+        if (path === `/invites/${TOKEN}/preview` && state.expired) return json(gone, 410);
         if (path === `/invites/${TOKEN}/preview`) return json({ token: TOKEN, group_id: GROUP.id, group_name: GROUP.name, owner_name: "Asha", member_count: 1, status: "active" });
         if (!state.signedIn) return json({ error: "unauthorized" }, 401);
+        if (path.startsWith(`/invites/${TOKEN}`) && state.expired === "for newcomers" && !state.member) return json(gone, 410);
+        if (path === `/invites/${TOKEN}`) return json({ token: TOKEN, group: GROUP, owner_name: "Asha", member_count: 1, status: "active" });
         if (path === `/invites/${TOKEN}/accept`) {
             state.accepts += 1;
             state.member = true;
@@ -182,4 +187,61 @@ test("someone removed from the group has to join again", async ({ page }) => {
     await page.goto(INVITE);
     await expect(page.getByRole("button", { name: "Join on the web" })).toBeVisible();
     expect(state.accepts).toBe(0);
+});
+
+test("an expired link says so, and offers no way to join", async ({ page }) => {
+    await mockSplits(page, { signedIn: false, member: false, expired: "for newcomers" });
+    await page.goto(INVITE);
+    await expect(page.getByRole("heading", { name: "This invite link has expired." })).toBeVisible();
+    await expect(page.getByText("Ask your friend to share a new one.")).toBeVisible();
+    await expect(page.getByRole("button", { name: /join/i })).toHaveCount(0);
+});
+
+test("someone signed in who never joined sees that the link has expired", async ({ page }) => {
+    const state = await mockSplits(page, { signedIn: true, member: false, expired: "for newcomers" });
+    await signIn(page);
+    await page.goto(INVITE);
+    await expect(page.getByRole("heading", { name: "This invite link has expired." })).toBeVisible();
+    await expect(page.getByRole("button", { name: /sign in/i })).toHaveCount(0);
+    expect(state.accepts).toBe(0);
+});
+
+test("a member opens the group from an expired link", async ({ page }) => {
+    const state = await mockSplits(page, { signedIn: true, member: true, expired: "for newcomers" });
+    await signIn(page);
+    await page.goto(INVITE);
+    await expectInGroup(page);
+    expect(state.accepts).toBe(0);
+});
+
+test("a member who is signed out gets back in from an expired link", async ({ page }) => {
+    const state = await mockSplits(page, { signedIn: false, member: true, expired: "for newcomers" });
+    await page.goto(INVITE);
+    await page.getByRole("button", { name: "Sign in to open it" }).click();
+    await page.getByRole("button", { name: /Continue as a guest/ }).click();
+    await expectInGroup(page);
+    expect(state.accepts).toBe(0);
+});
+
+test("a link that expires while someone signs in still lets them join", async ({ page }) => {
+    const state = await mockSplits(page, { signedIn: false, member: false });
+    await page.goto(INVITE);
+    await page.getByRole("button", { name: "Sign in and join on the web" }).click();
+    state.expired = "just now";
+    await page.getByRole("button", { name: /Continue as a guest/ }).click();
+    await giveName(page);
+    await expectInGroup(page);
+    expect(state.accepts).toBe(1);
+});
+
+test("a link that expires on an open page says so when they tap Join", async ({ page }) => {
+    const state = await mockSplits(page, { signedIn: true, member: false });
+    await rememberProfile(page, "Rahul");
+    await page.goto(INVITE);
+    const join = page.getByRole("button", { name: "Join on the web" });
+    await expect(join).toBeVisible();
+    state.expired = "for newcomers";
+    await join.click();
+    await expect(page.getByRole("heading", { name: "This invite link has expired." })).toBeVisible();
+    await expect(page.getByRole("alert").filter({ hasText: "expired" })).toHaveCount(0);
 });

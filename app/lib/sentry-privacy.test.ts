@@ -57,3 +57,9 @@ test("Staging never reports as production", () => {
     assert.equal(siteEnvironment("finnri-web-git-x.vercel.app"), "staging");
     assert.equal(siteEnvironment("localhost"), "development");
 });
+
+test("Clicks are dropped, and an invite or settle token needs no digit to be removed", () => {
+    assert.equal(sanitizeSentryBreadcrumb({ category: "ui.click", message: 'button[aria-label="Dinner with Priya, bill details"]' }), null);
+    assert.equal(scrubSentryText("/invite/split/aBcDeFgHiJkLmNoP failed"), "/invite/split/[id] failed");
+    assert.equal(scrubSentryText("https://finnri.app/settle/aBcDeFgHiJkLmNoP"), "https://finnri.app/settle/[id]");
+});

@@ -41,6 +41,8 @@ const SENSITIVE_KEYS = [
  */
 export function scrubSentryText(text: string): string {
     return text
+        // One token in 200 has no digit, so the rule for ids below would miss it.
+        .replace(/(\/(?:invite\/split|settle)\/)[^\s/?#"']+/g, "$1[id]")
         .replace(/((?:https?:\/\/|\/)[^\s?#"']*)[?#][^\s"']*/g, "$1")
         .replace(/\/(?=[A-Za-z_-]*\d)[A-Za-z0-9_-]{12,}/g, "/[id]")
         .replace(/[\w.+-]+@[\w-]+(?:\.[\w-]+)*/g, "[contact]")
@@ -82,7 +84,8 @@ export function sanitizeSentryEvent<T extends SentryEventLike>(event: T): T {
 }
 
 export function sanitizeSentryBreadcrumb<T extends SentryBreadcrumbLike>(breadcrumb: T): T | null {
-    if (breadcrumb.category === "console") return null;
+    // A click is recorded with the element's label, which can be a bill's title.
+    if (breadcrumb.category === "console" || breadcrumb.category?.startsWith("ui.")) return null;
     if (breadcrumb.message) breadcrumb.message = scrubSentryText(breadcrumb.message);
     if (breadcrumb.data) breadcrumb.data = redactSentryValues(breadcrumb.data) as Record<string, unknown>;
     return breadcrumb;

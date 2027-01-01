@@ -1,15 +1,17 @@
 "use client";
 
 import React, { useCallback, useEffect, useMemo, useState } from "react";
-import Link from "next/link";
-import { ArrowLeft, ChevronDown, ChevronRight, HandCoins, Plus, ReceiptText, RefreshCw, Users } from "lucide-react";
-import { BillDetailDialog, SettlementDialog } from "@/app/components/dashboard/SplitDialogs";
+import { ArrowLeft, ChevronDown, ChevronRight, HandCoins, ReceiptText, RefreshCw, Users } from "lucide-react";
+import AddTransactionModal from "@/app/components/dashboard/AddTransactionModal";
+import GroupScreen from "@/app/components/dashboard/GroupScreen";
+import { useFocusedScreen } from "@/app/components/dashboard/shell-context";
+import { BillDetailDialog, SettlementDialog, type SettleGroup } from "@/app/components/dashboard/SplitDialogs";
 import { buttonPrimary, buttonSecondary, EmptyPanel, ErrorNotice, iconButton, Monogram, PageHeader, Panel, Segmented } from "@/app/components/dashboard/kit";
 import { apiErrorMessage, SplitActivityItem, SplitAPI, SplitBalance, SplitBill, SplitFriend, SplitGroup, SplitSettlement } from "@/app/lib/api";
 import { formatDate, formatMoney, formatRupees } from "@/app/lib/format";
-import { billNet, billPeople, byMonth, groupBalance, groupLedger, personLedger, settlementEffect, type LedgerEntry, type LedgerSettlement } from "@/app/lib/split-ledger";
+import { billNet, billPeople, byMonth, groupStanding, personLedger, settlementEffect, type LedgerEntry, type LedgerSettlement } from "@/app/lib/split-ledger";
 import { readJoinedGroupID, readOpenGroupID, withoutGroupParams } from "@/app/lib/split-invite";
-import { groupPeople, groupRoster } from "@/app/lib/split-group-roster";
+import { groupRoster } from "@/app/lib/split-group-roster";
 import { cn } from "@/app/lib/utils";
 import { useToast } from "@/app/components/ui/Toast";
 import { useAuth } from "@/app/context/AuthContext";
@@ -52,26 +54,6 @@ function ListRow({ selected, onSelect, leading, title, sub, amount }: { selected
             <span className="min-w-0 flex-1"><span className="block truncate text-[15px] font-semibold">{title}</span><span className="block truncate text-[13px] text-muted">{sub}</span></span>
             <Balance amount={amount} className="shrink-0 text-[15px]" />
         </button>
-    );
-}
-
-/** Who is in the group. Reading only: adding and removing people is done in the app. */
-function GroupPeople({ group }: { group: SplitGroup }) {
-    const people = groupPeople(group);
-    if (!people) return <p className="border-b border-border px-4 py-3 text-sm text-muted sm:px-5">The people in this group can’t be shown right now. Refresh to try again.</p>;
-    return (
-        <section aria-label="People in this group" className="border-b border-border px-4 py-3 sm:px-5">
-            <h3 className="text-[13px] font-bold text-muted">People</h3>
-            <ul className="mt-2 flex flex-wrap gap-2">
-                {people.map((person) => (
-                    <li key={person.key} className="flex max-w-full items-center gap-2 rounded-full bg-track py-1 pl-1 pr-3">
-                        <Monogram name={person.name} className="h-7 w-7 text-xs" />
-                        <span className="min-w-0 truncate text-sm font-semibold">{person.name}</span>
-                        {person.isOwner && <span className="shrink-0 text-xs text-muted">Created it</span>}
-                    </li>
-                ))}
-            </ul>
-        </section>
     );
 }
 
@@ -124,7 +106,7 @@ function asLedgerSettlement(item: SplitActivityItem): LedgerSettlement | null {
     if (!item.friend_id || item.amount === undefined) return null;
     const direction = item.direction === "friend_paid_user" || item.direction === "user_paid_friend" ? item.direction : null;
     if (!direction) return null;
-    return { id: item.record_id, friend_id: item.friend_id, amount: Number(item.amount), direction, date: item.date, status: item.status, group_name: item.group_name };
+    return { id: item.record_id, friend_id: item.friend_id, amount: Number(item.amount), direction, date: item.date, status: item.status, group_name: item.group_name, group_id: item.group_id || undefined, payment_mode: item.payment_mode || undefined };
 }
 
 export default function SplitsScreen() {
@@ -151,7 +133,9 @@ export default function SplitsScreen() {
     const [showSettled, setShowSettled] = useState(false);
     const [activityFilter, setActivityFilter] = useState<"all" | "bill" | "settlement">("all");
     const [activityShown, setActivityShown] = useState(ACTIVITY_STEP);
-    const [settleWith, setSettleWith] = useState<{ friend: SplitFriend | null; balance?: number } | undefined>(undefined);
+    const [settleWith, setSettleWith] = useState<{ friend: SplitFriend | null; balance?: number; group?: SettleGroup } | undefined>(undefined);
+    // The group "Add expense" was tapped in: the entry form opens over it as a sheet.
+    const [addExpenseTo, setAddExpenseTo] = useState<number | null>(null);
 
     const load = useCallback(async () => {
         setLoading(true);
@@ -196,17 +180,17 @@ export default function SplitsScreen() {
         else sum.owe += -balance.net_balance;
         return sum;
     }, { owed: 0, owe: 0 }), [balances]);
-    const groupRows = useMemo(() => groups.map((group) => ({ group, balance: groupBalance(group.id, bills) })).sort((a, b) => Math.abs(b.balance) - Math.abs(a.balance)), [bills, groups]);
+    // A group's figure is where you stand in it: its bills, and the payments recorded inside it.
+    const groupRows = useMemo(() => groups.map((group) => ({ group, balance: groupStanding(group.id, bills, settlements).net })).sort((a, b) => Math.abs(b.balance) - Math.abs(a.balance)), [bills, groups, settlements]);
 
     // Desktop always shows a ledger, so the first row is picked by default.
     const effective: Selection = selection ?? (tab === "people" && open[0] ? { kind: "person", id: open[0].friend.id } : tab === "groups" && groupRows[0] ? { kind: "group", id: groupRows[0].group.id } : null);
     const selectedPerson = effective?.kind === "person" ? balances.find((balance) => balance.friend.id === effective.id) : undefined;
     const selectedGroup = effective?.kind === "group" ? groups.find((group) => group.id === effective.id) : undefined;
-    const ledger = useMemo(() => {
-        if (selectedPerson) return personLedger(selectedPerson.friend.id, bills, settlements);
-        if (selectedGroup) return groupLedger(selectedGroup.id, bills);
-        return [];
-    }, [bills, selectedGroup, selectedPerson, settlements]);
+    const ledger = useMemo(() => (selectedPerson ? personLedger(selectedPerson.friend.id, bills, settlements) : []), [bills, selectedPerson, settlements]);
+    // A group somebody tapped takes a phone's whole screen, as it does in the app.
+    const groupOpen = selection?.kind === "group" && selectedGroup !== undefined;
+    useFocusedScreen(groupOpen);
 
     const activity = useMemo(() => {
         const entries: LedgerEntry[] = [
@@ -240,33 +224,44 @@ export default function SplitsScreen() {
     // On phones the ledger replaces the list, so bring its top into view.
     const select = (next: Selection) => {
         setSelection(next);
-        if (window.matchMedia("(max-width: 1023px)").matches) requestAnimationFrame(() => document.getElementById("split-ledger")?.scrollIntoView({ block: "start" }));
+        if (window.matchMedia("(max-width: 1023px)").matches) requestAnimationFrame(() => (next?.kind === "group" ? window.scrollTo({ top: 0 }) : document.getElementById("split-ledger")?.scrollIntoView({ block: "start" })));
     };
     const detailOpen = selection !== null; // phones show the ledger only after a tap
 
-    const ledgerPanel = (selectedPerson || selectedGroup) && (
+    const ledgerPanel = selectedGroup ? (
+        <GroupScreen
+            group={selectedGroup}
+            bills={bills}
+            settlements={settlements}
+            friends={friends}
+            onBack={() => setSelection(null)}
+            onAddExpense={() => setAddExpenseTo(selectedGroup.id)}
+            onSettle={(group, suggested) => setSettleWith({ friend: suggested?.friend ?? null, balance: suggested?.amount, group })}
+            onOpenBill={setOpenBillID}
+        />
+    ) : selectedPerson ? (
         <Panel id="split-ledger" className="flex scroll-mt-20 flex-col overflow-hidden lg:sticky lg:top-24 lg:max-h-[calc(100vh-11rem)] lg:min-h-[320px]">
             <div className="flex flex-wrap items-center gap-3 border-b border-border px-4 py-4 sm:px-5">
-                <button type="button" onClick={() => setSelection(null)} className={cn(iconButton, "h-9 w-9 lg:hidden")} aria-label="Back to the list"><ArrowLeft className="h-4 w-4" /></button>
-                {selectedPerson ? <Monogram name={selectedPerson.friend.name} className="h-11 w-11 text-base" /> : <span className="grid h-11 w-11 place-items-center rounded-[12px] bg-track text-muted"><Users className="h-5 w-5" /></span>}
+                <button type="button" onClick={() => setSelection(null)} className={cn(iconButton, "lg:hidden")} aria-label="Back to the list"><ArrowLeft className="h-4 w-4" /></button>
+                <Monogram name={selectedPerson.friend.name} className="h-11 w-11 text-base" />
                 <div className="min-w-[10rem] flex-1">
-                    <h2 className="truncate text-lg font-bold">{selectedPerson ? selectedPerson.friend.name : selectedGroup!.name}</h2>
-                    <p className="truncate text-sm text-muted">{selectedPerson ? balanceWords(selectedPerson.net_balance) : `${groupRoster(selectedGroup!).size} ${groupRoster(selectedGroup!).size === 1 ? "person" : "people"}`}</p>
+                    <h2 className="truncate text-lg font-bold">{selectedPerson.friend.name}</h2>
+                    <p className="truncate text-sm text-muted">{balanceWords(selectedPerson.net_balance)}</p>
                 </div>
-                {selectedPerson && Math.round(selectedPerson.net_balance) !== 0 && <button type="button" onClick={() => setSettleWith({ friend: selectedPerson.friend, balance: selectedPerson.net_balance })} className={cn(buttonSecondary, "max-sm:w-full")}><HandCoins className="h-4 w-4" /> Record a payment</button>}
-                {selectedGroup && <p className="text-sm text-muted">From its bills <Balance amount={groupBalance(selectedGroup.id, bills)} className="ml-1 text-[15px]" /></p>}
-                {selectedGroup && <Link href={`/dashboard/transactions?add=split&group_id=${selectedGroup.id}`} className={cn(buttonPrimary, "max-sm:w-full")}><Plus className="h-4 w-4" /> Add a bill</Link>}
+                {Math.round(selectedPerson.net_balance) !== 0 && <button type="button" onClick={() => setSettleWith({ friend: selectedPerson.friend, balance: selectedPerson.net_balance })} className={cn(buttonSecondary, "max-sm:w-full")}><HandCoins className="h-4 w-4" /> Record a payment</button>}
             </div>
             <div className="min-h-0 flex-1 overflow-y-auto">
-                {selectedGroup && <GroupPeople group={selectedGroup} />}
                 <LedgerList entries={ledger} emptyLabel="Nothing shared yet." onOpenBill={setOpenBillID} />
             </div>
         </Panel>
-    );
+    ) : null;
+    // On a phone an open group is the whole screen; the rest of Splits waits behind it.
+    const behindGroup = groupOpen && "max-lg:hidden";
 
     return (
         <>
-            <div className="space-y-5 pb-12">
+            <div className={cn("space-y-5", groupOpen ? "lg:pb-12" : "pb-12")}>
+                <div className={cn("space-y-5", behindGroup)}>
                 <PageHeader
                     title="Splits"
                     description={`Who owes whom, from the bills and payments you’ve shared${balances.length ? ` with ${balances.length} ${balances.length === 1 ? "person" : "people"}` : ""}.`}
@@ -292,10 +287,11 @@ export default function SplitsScreen() {
                         </div>
                     </section>
                 ))}
+                </div>
 
                 {loading && !hasLoaded ? <PageSkeleton /> : (
                     <>
-                        <section aria-label="Split totals" className="grid grid-cols-3 divide-x divide-border overflow-hidden rounded-2xl border border-border bg-card">
+                        <section aria-label="Split totals" className={cn("grid grid-cols-3 divide-x divide-border overflow-hidden rounded-2xl border border-border bg-card", behindGroup)}>
                             {[
                                 { label: "Owed to you", value: formatRupees(totals.owed), tone: "text-positive" },
                                 { label: "You owe", value: formatRupees(totals.owe), tone: "text-warning" },
@@ -308,7 +304,7 @@ export default function SplitsScreen() {
                             ))}
                         </section>
 
-                        <Segmented label="Show" options={TABS} value={tab} onChange={chooseTab} className="w-full sm:w-auto" />
+                        <Segmented label="Show" options={TABS} value={tab} onChange={chooseTab} className={cn("w-full sm:w-auto", behindGroup)} />
 
                         {tab === "activity" ? (
                             <section aria-label="Split activity" className="space-y-3">
@@ -345,12 +341,13 @@ export default function SplitsScreen() {
                             </div>
                         )}
 
-                        <p className="text-[13px] text-muted">Balances come from the split bills and payments you record. Finnri never moves money. To add a shared bill, open a group and choose “Add a bill”, or add a transaction and turn on “Split this expense”.</p>
+                        <p className={cn("text-[13px] text-muted", behindGroup)}>Balances come from the split bills and payments you record. Finnri never moves money. To add a shared bill, open a group and choose “Add expense”, or add a transaction and turn on “Split this expense”.</p>
                     </>
                 )}
             </div>
             {openBill && <BillDetailDialog bill={openBill} viewerID={user?.id} onClose={() => setOpenBillID(null)} />}
-            {settleWith !== undefined && <SettlementDialog friends={friends} suggestedFriend={settleWith.friend || undefined} suggestedBalance={settleWith.balance} onClose={() => setSettleWith(undefined)} onSaved={() => { setSettleWith(undefined); void load(); }} />}
+            {settleWith !== undefined && <SettlementDialog friends={friends} suggestedFriend={settleWith.friend || undefined} suggestedBalance={settleWith.balance} group={settleWith.group} onClose={() => setSettleWith(undefined)} onSaved={() => { setSettleWith(undefined); void load(); }} />}
+            {addExpenseTo !== null && <AddTransactionModal isOpen presentation="sheet" splitGroupID={addExpenseTo} onClose={() => setAddExpenseTo(null)} onSaved={() => load()} />}
         </>
     );
 }

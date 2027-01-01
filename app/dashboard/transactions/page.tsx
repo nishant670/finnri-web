@@ -68,7 +68,7 @@ function TransactionRow({ transaction, onOpen }: { transaction: Transaction; onO
             </span>
             <span className="hidden truncate text-sm lg:block">{transaction.category}</span>
             <span className="hidden truncate text-sm text-muted lg:block">{transaction.account?.name || transaction.mode}</span>
-            <span className={cn("shrink-0 text-right text-[15px] font-bold tabular-nums", income && "text-positive")}>{income ? "+" : "−"}{formatMoney(transaction.amount)}</span>
+            <span className={cn("shrink-0 text-right text-[15px] font-bold tabular-nums", income && "text-positive")}>{income ? "+" : <span className="sr-only">Spent </span>}{formatMoney(transaction.amount)}</span>
         </button>
     );
 }

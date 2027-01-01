@@ -3,7 +3,7 @@
 import React, { FormEvent, useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { AlertCircle, ArrowLeft, ArrowRight, ChevronRight, KeyRound, Loader2, Lock, Mail, Phone, ShieldCheck, UserRound } from "lucide-react";
+import { AlertCircle, ArrowLeft, ArrowRight, ChevronRight, Fuel, KeyRound, Loader2, Lock, Mail, Phone, ShoppingCart, Utensils } from "lucide-react";
 import BrandMark from "@/app/components/ui/BrandMark";
 import GoogleSignInButton from "@/app/components/ui/GoogleSignInButton";
 import { apiErrorMessage, AuthAPI } from "@/app/lib/api";
@@ -15,6 +15,13 @@ import { ANALYTICS_EVENTS, trackAnalyticsEvent } from "@/app/lib/analytics";
 type LoginStep = "choice" | "identifier" | "otp" | "pin";
 type AuthMode = "login" | "register" | "reset";
 const RESEND_COOLDOWN_MS = 30_000;
+
+/** What typing it the way you would say it turns into. Three made-up lines, drawn on the sign-in page. */
+const EXAMPLES = [
+    { said: "Spent ₹250 on lunch via UPI", title: "Lunch", detail: "Food · UPI", icon: Utensils, tone: "bg-warning-surface text-warning" },
+    { said: "Petrol 1500 on my HDFC card", title: "Petrol", detail: "Transport · Card", icon: Fuel, tone: "bg-selected text-eyebrow" },
+    { said: "Photo of a grocery bill", title: "DMart", detail: "Groceries · Cash", icon: ShoppingCart, tone: "bg-positive-surface text-positive" },
+] as const;
 
 function formatCountdown(totalSeconds: number) {
     const minutes = Math.floor(totalSeconds / 60);
@@ -48,6 +55,7 @@ export default function LoginPage() {
     const [otpExpiresAt, setOtpExpiresAt] = useState("");
     const [resendAvailableAt, setResendAvailableAt] = useState(0);
     const [otpClock, setOtpClock] = useState(() => Date.now());
+    const [otherWaysOpen, setOtherWaysOpen] = useState(false);
     const completingAuth = useRef(false);
 
     const completeLogin = useCallback((newUser: Parameters<typeof login>[0]) => {
@@ -224,71 +232,81 @@ export default function LoginPage() {
     const expirySeconds = Number.isFinite(expiresAtTime) ? Math.max(0, Math.ceil((expiresAtTime - otpClock) / 1000)) : 0;
 
     if (authIsLoading || isSignedIn) {
-        return <main className="font-body grid min-h-screen place-items-center bg-background text-sm font-semibold text-muted">Opening your dashboard…</main>;
+        return <main className="font-body grid min-h-dvh place-items-center bg-background text-sm font-semibold text-muted">Opening Finnri…</main>;
     }
 
-    const field = "h-12 w-full rounded-xl border border-border bg-background px-4 text-[15px] outline-none transition focus:border-accent/60 focus:ring-4 focus:ring-accent/10";
-    const primary = "flex h-12 w-full items-center justify-center gap-2 rounded-full bg-accent text-[15px] font-bold text-on-accent transition hover:brightness-105 disabled:opacity-60";
-    const backButton = "inline-flex items-center gap-1.5 text-sm font-semibold text-muted hover:text-foreground";
-    const option = "group flex w-full items-center gap-4 rounded-2xl border border-border bg-card p-4 text-left transition hover:border-accent/50 hover:bg-selected disabled:opacity-60";
+    const field = "h-12 w-full rounded-2xl border border-border bg-card px-4 text-base outline-none transition focus:border-accent/60 focus:ring-4 focus:ring-accent/10";
+    const primary = "flex min-h-12 w-full items-center justify-center gap-2 rounded-full bg-accent text-[15px] font-extrabold text-on-accent shadow-button transition active:scale-[0.99] disabled:opacity-60";
+    const quiet = "flex min-h-12 w-full items-center justify-center gap-2 rounded-full bg-track px-5 text-[15px] font-extrabold transition active:scale-[0.99] disabled:opacity-60";
+    const backButton = "-ml-2 inline-flex min-h-11 items-center gap-1.5 rounded-full px-2 text-sm font-bold text-muted hover:text-foreground";
+    const option = "group flex w-full items-center gap-4 rounded-[22px] border border-edge bg-card p-4 text-left shadow-lift transition disabled:opacity-60";
+    const Headline = step === "choice" ? "h1" : "p";
 
     return (
-        <main className="font-body relative isolate flex min-h-screen flex-col bg-background text-foreground">
-            <div aria-hidden="true" className="absolute inset-0 -z-10 overflow-hidden"><div className="absolute -top-40 right-[-10%] h-[480px] w-[480px] rounded-full blur-[120px]" style={{ background: "var(--glow)" }} /></div>
-            <header className="mx-auto flex w-full max-w-6xl items-center justify-between px-4 py-5 sm:px-6">
-                <Link href="/" aria-label="Finnri home"><BrandMark compact tagline={false} /></Link>
-                <Link href="/" className="inline-flex items-center gap-1 text-sm font-semibold text-muted hover:text-foreground"><ArrowLeft className="h-4 w-4" /> Back to site</Link>
-            </header>
-            <div className="mx-auto grid w-full max-w-6xl flex-1 items-center gap-10 px-4 pb-12 sm:px-6 lg:grid-cols-[1fr_440px] lg:gap-16">
-                <section className="hidden lg:block">
-                    <h2 className="font-display text-balance text-5xl font-bold leading-[1.05]">Your money, <span className="text-ink-gradient">understood.</span></h2>
-                    <p className="mt-4 max-w-md text-lg leading-relaxed text-muted">The dashboard is where you read it: where it went, what’s due, who owes whom, month against month.</p>
-                    <ul className="mt-8 space-y-3 text-[15px]">
-                        {["Same account as the Finnri app", "Totals from transactions you confirmed", "Never asks for a bank login"].map((point) => <li key={point} className="flex items-center gap-3"><ShieldCheck className="h-5 w-5 text-accent" />{point}</li>)}
+        <main className="font-body flex min-h-dvh flex-col bg-background text-foreground lg:flex-row">
+            {/* The tinted block: what Finnri does, and three lines of it doing so. */}
+            <section className="relative overflow-hidden rounded-b-[36px] bg-block pb-7 pl-[max(1.25rem,var(--safe-left))] pr-[max(1.25rem,var(--safe-right))] pt-[calc(var(--safe-top)+1.25rem)] lg:flex lg:min-h-dvh lg:w-[58%] lg:flex-col lg:rounded-none lg:rounded-br-[56px] lg:px-16 lg:py-14">
+                <svg aria-hidden="true" viewBox="0 0 800 300" preserveAspectRatio="none" className="pointer-events-none absolute inset-x-0 bottom-0 hidden h-[38%] w-full text-art lg:block">
+                    <path d="M0 240 C 120 180, 200 130, 300 200 S 470 40, 560 70" fill="none" stroke="currentColor" strokeWidth="2.5" />
+                    <path d="M560 70 C 620 90, 680 80, 800 20" fill="none" stroke="currentColor" strokeWidth="2.5" strokeDasharray="3 9" strokeLinecap="round" />
+                    <path d="M0 280 C 160 200, 260 190, 380 230 S 620 80, 800 100" fill="none" stroke="currentColor" strokeWidth="1.5" opacity="0.6" />
+                    <circle cx="560" cy="70" r="6" className="fill-accent" />
+                </svg>
+                <Link href="/" aria-label="Finnri home" className="relative inline-flex min-h-11 items-center"><BrandMark compact tagline={false} /></Link>
+                <div className="relative mt-5 lg:my-auto lg:max-w-xl">
+                    <Headline className="text-balance text-[28px] font-extrabold leading-[1.15] tracking-[-0.02em] lg:text-[46px] lg:leading-[1.08]">Track money the way you talk</Headline>
+                    <p className="mt-2 text-[15px] text-muted lg:mt-4 lg:text-lg">Type what you spent. Finnri does the sorting.</p>
+                    <ul aria-label="Examples" className={`mt-5 max-w-md space-y-3 rounded-[24px] border border-edge bg-card p-4 shadow-lift lg:mt-9 ${step === "choice" ? "" : "max-lg:hidden"}`}>
+                        {EXAMPLES.map((example) => (
+                            <li key={example.title} className="flex items-center gap-2.5">
+                                <span className="min-w-0 flex-1 text-[13px] font-semibold leading-[1.35] text-muted">“{example.said}”</span>
+                                <ChevronRight className="h-4 w-4 shrink-0 text-muted" aria-hidden />
+                                <span className={`grid h-8 w-8 shrink-0 place-items-center rounded-full ${example.tone}`}><example.icon className="h-4 w-4" aria-hidden /></span>
+                                <span className="w-[104px] shrink-0"><span className="block text-[13px] font-extrabold leading-4">{example.title}</span><span className="block text-[11px] leading-4 text-muted">{example.detail}</span></span>
+                            </li>
+                        ))}
                     </ul>
-                </section>
+                </div>
+            </section>
 
-                <section className="w-full rounded-3xl border border-border bg-card p-6 shadow-[0_24px_60px_-40px_rgba(20,10,5,0.45)] sm:p-8">
-                    {notice && <div role="status" className="mb-5 flex items-start gap-2 rounded-xl bg-warning-surface p-3 text-sm font-semibold text-warning"><AlertCircle className="mt-0.5 h-4 w-4 shrink-0" /><span>{notice}</span></div>}
-                    {error && <div role="alert" className="mb-5 flex items-start gap-2 rounded-xl bg-negative/10 p-3 text-sm font-semibold text-negative"><AlertCircle className="mt-0.5 h-4 w-4 shrink-0" /><span>{error}</span></div>}
+            <section className="flex flex-1 flex-col justify-end pb-[max(1.5rem,var(--safe-bottom))] pl-[max(1rem,var(--safe-left))] pr-[max(1rem,var(--safe-right))] pt-6 lg:items-center lg:justify-center lg:px-10">
+                <div className="mx-auto w-full max-w-[400px]">
+                    {notice && <div role="status" className="mb-4 flex items-start gap-2 rounded-2xl bg-warning-surface p-3 text-sm font-semibold text-warning"><AlertCircle className="mt-0.5 h-4 w-4 shrink-0" /><span>{notice}</span></div>}
+                    {error && <div role="alert" className="mb-4 flex items-start gap-2 rounded-2xl bg-negative/10 p-3 text-sm font-semibold text-negative"><AlertCircle className="mt-0.5 h-4 w-4 shrink-0" /><span>{error}</span></div>}
 
-                    {step === "choice" && <div className="space-y-5">
-                        <div>
-                            <h1 className="font-display text-[28px] font-bold leading-tight">Open your dashboard</h1>
-                            <p className="mt-1.5 text-[15px] text-muted">Sign in with the Google account you use in the app, or look around as a guest.</p>
-                        </div>
+                    {step === "choice" && <div className="space-y-3">
                         <GoogleSignInButton busy={isGoogleLoading} onCredential={(credential, nonce) => void handleGoogleCredential(credential, nonce)} onError={setError} />
                         {isGoogleLoading && <p className="flex items-center justify-center gap-2 text-sm text-muted"><Loader2 className="h-4 w-4 animate-spin" /> Signing you in…</p>}
                         {/*
                           Email and phone sign-in are switched off for
                           launch — the backend refuses OTP outright, so
                           offering these would walk someone into a 503 on
-                          the one screen they cannot get past.
+                          the one screen they cannot get past. When they
+                          are switched on, they sit behind one button.
                         */}
-                        {EMAIL_LOGIN_ENABLED && <div className="space-y-2">
-                            <button type="button" onClick={() => chooseType("email")} className={option}><span className="grid h-10 w-10 shrink-0 place-items-center rounded-[11px] bg-track"><Mail className="h-5 w-5" /></span><span className="min-w-0 flex-1"><span className="block font-semibold">Continue with email</span><span className="block text-[13px] text-muted">PIN for returning users, a code to register</span></span><ChevronRight className="h-5 w-5 text-muted" /></button>
-                            <button type="button" onClick={() => chooseType("phone")} className={option}><span className="grid h-10 w-10 shrink-0 place-items-center rounded-[11px] bg-track"><Phone className="h-5 w-5" /></span><span className="min-w-0 flex-1"><span className="block font-semibold">Continue with phone</span><span className="block text-[13px] text-muted">Your number with country code</span></span><ChevronRight className="h-5 w-5 text-muted" /></button>
-                        </div>}
-                        <div className="flex items-center gap-3 text-[13px] text-muted"><span className="h-px flex-1 bg-border" />or<span className="h-px flex-1 bg-border" /></div>
-                        <button type="button" onClick={() => void handleGuestLogin()} disabled={isLoading} className={option}>
-                            <span className="grid h-10 w-10 shrink-0 place-items-center rounded-[11px] bg-selected text-accent"><UserRound className="h-5 w-5" /></span>
-                            <span className="min-w-0 flex-1"><span className="block font-semibold">Continue as a guest</span><span className="block text-[13px] text-muted">Try everything first, no sign-up</span></span>
-                            {isLoading ? <Loader2 className="h-5 w-5 animate-spin text-muted" /> : <ArrowRight className="h-5 w-5 text-muted transition-transform group-hover:translate-x-0.5" />}
+                        {EMAIL_LOGIN_ENABLED && (otherWaysOpen ? <div className="disclosure-enter space-y-2">
+                            <button type="button" onClick={() => chooseType("email")} className={option}><span className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-track"><Mail className="h-5 w-5" /></span><span className="min-w-0 flex-1"><span className="block font-extrabold">Continue with email</span><span className="block text-[13px] text-muted">PIN for returning users, a code to register</span></span><ChevronRight className="h-5 w-5 text-muted" /></button>
+                            <button type="button" onClick={() => chooseType("phone")} className={option}><span className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-track"><Phone className="h-5 w-5" /></span><span className="min-w-0 flex-1"><span className="block font-extrabold">Continue with phone</span><span className="block text-[13px] text-muted">Your number with country code</span></span><ChevronRight className="h-5 w-5 text-muted" /></button>
+                        </div> : <button type="button" onClick={() => setOtherWaysOpen(true)} className={quiet}>Use email or phone instead</button>)}
+                        <button type="button" onClick={() => void handleGuestLogin()} disabled={isLoading} className="flex min-h-12 w-full items-center justify-center gap-2 rounded-full text-[15px] font-extrabold transition hover:bg-track disabled:opacity-60">
+                            Start for free
+                            {isLoading && <Loader2 className="h-4 w-4 animate-spin text-muted" aria-hidden />}
                         </button>
-                        <p className="border-t border-border pt-4 text-[13px] leading-5 text-muted">Coming from the app? Use the same Google account and everything you’ve logged is here.</p>
+                        <p className="px-4 text-center text-[13px] leading-5 text-muted">No sign-up needed. Your entries stay in this browser until you sign in.</p>
+                        <p className="mx-6 border-t border-border px-2 pt-4 text-center text-[13px] leading-5 text-muted">Coming from the Android app? Use the same account and everything you’ve logged is here.</p>
                     </div>}
 
                     {step === "identifier" && <form onSubmit={handleIdentify} className="space-y-4">
                         <button type="button" onClick={() => { setStep("choice"); setError(null); }} className={backButton}><ArrowLeft className="h-4 w-4" /> Sign-in options</button>
-                        <div><h1 className="font-display text-[28px] font-bold leading-tight">Enter your {loginType}</h1><p className="mt-1 text-[15px] text-muted">We’ll check whether you already have a Finnri account.</p></div>
-                        <label className="block"><span className="text-sm font-semibold text-muted">{loginType === "email" ? "Email address" : "Phone number"}</span><input autoFocus required type={loginType === "email" ? "email" : "tel"} autoComplete={loginType === "email" ? "email" : "tel"} value={identifier} onChange={(event) => setIdentifier(event.target.value)} placeholder={loginType === "email" ? "name@example.com" : "+91 98765 43210"} className={`${field} mt-1`} /></label>
+                        <div><h1 className="text-[26px] font-extrabold leading-tight">Enter your {loginType}</h1><p className="mt-1 text-[15px] text-muted">We’ll check whether you already have a Finnri account.</p></div>
+                        <label className="block"><span className="text-sm font-bold text-muted">{loginType === "email" ? "Email address" : "Phone number"}</span><input autoFocus required type={loginType === "email" ? "email" : "tel"} autoComplete={loginType === "email" ? "email" : "tel"} value={identifier} onChange={(event) => setIdentifier(event.target.value)} placeholder={loginType === "email" ? "name@example.com" : "+91 98765 43210"} className={`${field} mt-1`} /></label>
                         <button disabled={isLoading} className={primary}>{isLoading ? <Loader2 className="h-5 w-5 animate-spin" /> : <>Continue <ArrowRight className="h-4 w-4" /></>}</button>
                     </form>}
 
                     {step === "otp" && <form onSubmit={handleVerifyOTP} className="space-y-4">
                         <button type="button" onClick={() => { setStep("identifier"); setError(null); }} className={backButton}><ArrowLeft className="h-4 w-4" /> Change {loginType}</button>
-                        <div><h1 className="font-display text-[28px] font-bold leading-tight">Enter the code</h1><p className="mt-1 text-[15px] text-muted">Sent to <strong className="text-foreground">{identifier}</strong>.</p></div>
-                        {otpNotice && <p role="status" className="rounded-xl bg-positive/10 p-3 text-sm text-positive"><span className="font-bold">{otpNotice}</span> {expirySeconds > 0 ? `Code expires in ${formatCountdown(expirySeconds)}.` : "This code has expired. Request a new one."}</p>}
+                        <div><h1 className="text-[26px] font-extrabold leading-tight">Enter the code</h1><p className="mt-1 text-[15px] text-muted">Sent to <strong className="text-foreground">{identifier}</strong>.</p></div>
+                        {otpNotice && <p role="status" className="rounded-2xl bg-positive-surface p-3 text-sm text-positive"><span className="font-bold">{otpNotice}</span> {expirySeconds > 0 ? `Code expires in ${formatCountdown(expirySeconds)}.` : "This code has expired. Request a new one."}</p>}
                         {/*
                           This panel printed a working sign-in code on the
                           page with a one-click Use code button. It was
@@ -299,21 +317,21 @@ export default function LoginPage() {
                           for anyone who knew an email address. It renders
                           only outside production now.
                         */}
-                        {devOTP && process.env.NODE_ENV !== "production" && <div className="flex items-center justify-between rounded-xl bg-warning-surface p-3 text-warning"><span className="text-sm font-semibold">Local code <code className="ml-1 text-base font-bold tracking-[0.2em]">{devOTP}</code></span><button type="button" onClick={() => setOtp(devOTP)} className="rounded-full bg-card px-3 py-1.5 text-sm font-bold">Use it</button></div>}
-                        <input required type="text" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" maxLength={6} value={otp} onChange={(event) => setOtp(event.target.value.replace(/\D/g, ""))} placeholder="000000" aria-label="Verification code" className={`${field} h-14 text-center text-2xl font-bold tracking-[0.4em]`} />
+                        {devOTP && process.env.NODE_ENV !== "production" && <div className="flex items-center justify-between rounded-2xl bg-warning-surface p-3 text-warning"><span className="text-sm font-semibold">Local code <code className="ml-1 text-base font-bold tracking-[0.2em]">{devOTP}</code></span><button type="button" onClick={() => setOtp(devOTP)} className="min-h-11 rounded-full bg-card px-4 text-sm font-bold">Use it</button></div>}
+                        <input data-big required type="text" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" maxLength={6} value={otp} onChange={(event) => setOtp(event.target.value.replace(/\D/g, ""))} placeholder="000000" aria-label="Verification code" className={`${field} h-14 text-center text-2xl font-bold tracking-[0.4em]`} />
                         <button disabled={isLoading} className={primary}>{isLoading ? <Loader2 className="h-5 w-5 animate-spin" /> : "Verify"}</button>
-                        <button type="button" onClick={() => void resendCode()} disabled={isLoading || resendSeconds > 0} className="w-full text-center text-sm font-semibold text-muted hover:text-foreground disabled:opacity-50">{resendSeconds > 0 ? `Send a new code in ${resendSeconds}s` : "Send a new code"}</button>
+                        <button type="button" onClick={() => void resendCode()} disabled={isLoading || resendSeconds > 0} className="min-h-11 w-full text-center text-sm font-bold text-muted hover:text-foreground disabled:opacity-50">{resendSeconds > 0 ? `Send a new code in ${resendSeconds}s` : "Send a new code"}</button>
                     </form>}
 
                     {step === "pin" && <form onSubmit={handleFinalAuth} className="space-y-4">
                         <button type="button" onClick={() => { setStep(authMode === "login" ? "identifier" : "otp"); setError(null); }} className={backButton}><ArrowLeft className="h-4 w-4" /> Back</button>
-                        <div><h1 className="font-display text-[28px] font-bold leading-tight">{authMode === "login" ? "Enter your PIN" : authMode === "reset" ? "Choose a new PIN" : "Create your PIN"}</h1><p className="mt-1 text-[15px] text-muted">{authMode === "login" ? `Signing in as ${identifier}` : "Four digits, not all the same."}</p></div>
-                        <span className="relative block"><Lock className="absolute left-4 top-1/2 h-5 w-5 -translate-y-1/2 text-muted" /><input required autoFocus type="password" inputMode="numeric" autoComplete={authMode === "login" ? "current-password" : "new-password"} pattern="[0-9]{4}" maxLength={4} value={pin} onChange={(event) => setPin(event.target.value.replace(/\D/g, ""))} placeholder="••••" aria-label="Four digit PIN" className={`${field} h-14 pl-12 text-center text-2xl font-bold tracking-[0.4em]`} /></span>
+                        <div><h1 className="text-[26px] font-extrabold leading-tight">{authMode === "login" ? "Enter your PIN" : authMode === "reset" ? "Choose a new PIN" : "Create your PIN"}</h1><p className="mt-1 text-[15px] text-muted">{authMode === "login" ? `Signing in as ${identifier}` : "Four digits, not all the same."}</p></div>
+                        <span className="relative block"><Lock className="absolute left-4 top-1/2 h-5 w-5 -translate-y-1/2 text-muted" /><input data-big required autoFocus type="password" inputMode="numeric" autoComplete={authMode === "login" ? "current-password" : "new-password"} pattern="[0-9]{4}" maxLength={4} value={pin} onChange={(event) => setPin(event.target.value.replace(/\D/g, ""))} placeholder="••••" aria-label="Four digit PIN" className={`${field} h-14 pl-12 text-center text-2xl font-bold tracking-[0.4em]`} /></span>
                         <button disabled={isLoading} className={primary}>{isLoading ? <Loader2 className="h-5 w-5 animate-spin" /> : <>{authMode === "login" ? "Sign in" : authMode === "reset" ? "Save new PIN" : "Create account"} <ArrowRight className="h-4 w-4" /></>}</button>
-                        {authMode === "login" && <button type="button" onClick={() => void beginReset()} disabled={isLoading} className="flex w-full items-center justify-center gap-2 text-sm font-semibold text-muted hover:text-foreground disabled:opacity-50"><KeyRound className="h-4 w-4" /> Forgot your PIN? Reset it</button>}
+                        {authMode === "login" && <button type="button" onClick={() => void beginReset()} disabled={isLoading} className="flex min-h-11 w-full items-center justify-center gap-2 text-sm font-bold text-muted hover:text-foreground disabled:opacity-50"><KeyRound className="h-4 w-4" /> Forgot your PIN? Reset it</button>}
                     </form>}
-                </section>
-            </div>
+                </div>
+            </section>
         </main>
     );
 }

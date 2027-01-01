@@ -47,6 +47,10 @@ export interface LedgerSettlement {
     date: string;
     status?: "pending" | "confirmed" | "denied";
     group_name?: string;
+    /** The group it settled, when it was recorded from inside one. */
+    group_id?: number;
+    /** How it was paid: "upi", "cash", "bank_transfer", "card", "wallet" or "other". */
+    payment_mode?: string;
 }
 
 export interface LedgerEntry {
@@ -155,10 +159,112 @@ export function groupBalance(groupID: number, bills: LedgerBill[]): number {
     return groupLedger(groupID, bills).reduce((total, entry) => total + entry.effect, 0);
 }
 
-export interface LedgerMonth { month: string; label: string; entries: LedgerEntry[] }
+/** One row of a group's screen: a bill, or a payment recorded inside the group. */
+export interface GroupEntry {
+    key: string;
+    kind: "bill" | "settlement";
+    id: number;
+    date: string;
+    title: string;
+    /** The bill's full amount, or the payment's. */
+    amount: number;
+    /** What it did to your standing in the group; 0 for a denied payment. */
+    effect: number;
+    /** A bill: who paid it, "You" when that was you. Empty when it can't be told. */
+    paidBy?: string;
+    /** A payment: who it was with, which way it went, and how. */
+    friendID?: number;
+    direction?: SettlementDirection;
+    paymentMode?: string;
+    status?: LedgerSettlement["status"];
+}
 
-export function byMonth(entries: LedgerEntry[]): LedgerMonth[] {
-    const months: LedgerMonth[] = [];
+/** One person in a group and where the two of you stand there: positive when they owe you. */
+export interface GroupPersonStanding { friendID: number; name: string; amount: number }
+
+export interface GroupStanding {
+    /** Positive when the group owes you overall, negative when you owe. */
+    net: number;
+    /** Everyone you are not square with, the person you owe most first. */
+    people: GroupPersonStanding[];
+}
+
+const paise = (amount: number) => Math.round(amount * 100);
+
+/** Who paid a bill, by the reader's names: "You", "Nishant", or "Aditi and Vikram". */
+export function billPaidBy(bill: LedgerBill): string {
+    const shares = viewerShares(bill);
+    const names = shares
+        ? shares.filter((share) => share.paid > 0).map((share) => (share.is_viewer ? "You" : share.name || "Friend"))
+        // The reader's own bill: whoever they owe paid; if nobody, they did.
+        : bill.participants.some((participant) => participant.direction === "user_owes_friend")
+            ? bill.participants.filter((participant) => participant.direction === "user_owes_friend").map((participant) => participant.friend?.name || "Friend")
+            : ["You"];
+    if (names.length <= 1) return names[0] ?? "";
+    return `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
+}
+
+/**
+ * A group's bills and the payments recorded inside it, newest first, each with
+ * what it did to your standing there. A payment belongs to a group only when
+ * it was recorded from inside one (`group_id`); one recorded from a person's
+ * page settles the two of you in general and is not listed here.
+ */
+export function groupEntries(groupID: number, bills: LedgerBill[], settlements: LedgerSettlement[]): GroupEntry[] {
+    const entries: GroupEntry[] = [];
+    for (const bill of bills) {
+        if (bill.group_id !== groupID) continue;
+        entries.push({ key: `bill-${bill.id}`, kind: "bill", id: bill.id, date: bill.date, title: bill.title, amount: bill.total_amount, effect: billNet(bill), paidBy: billPaidBy(bill) });
+    }
+    for (const settlement of settlements) {
+        if (settlement.group_id !== groupID) continue;
+        entries.push({
+            key: `settlement-${settlement.id}`, kind: "settlement", id: settlement.id, date: settlement.date, title: "", amount: settlement.amount,
+            effect: settlementEffect(settlement), friendID: settlement.friend_id, direction: settlement.direction, paymentMode: settlement.payment_mode, status: settlement.status,
+        });
+    }
+    return entries.sort((a, b) => (a.date === b.date ? (a.kind === b.kind ? b.id - a.id : a.kind === "settlement" ? -1 : 1) : a.date < b.date ? 1 : -1));
+}
+
+/**
+ * Where you stand with each person in a group: your side of its bills with
+ * them, and the payments between the two of you recorded inside it. A payment
+ * still waiting for the other person's yes counts; a denied one does not.
+ * `names` gives the reader's name for a friend who is on no bill yet.
+ */
+export function groupStanding(groupID: number, bills: LedgerBill[], settlements: LedgerSettlement[], names: ReadonlyMap<number, string> = new Map()): GroupStanding {
+    const totals = new Map<number, { name: string; paise: number }>();
+    const add = (friendID: number, name: string | undefined, amount: number) => {
+        if (friendID <= 0) return;
+        const row = totals.get(friendID) ?? { name: names.get(friendID) || name || "Friend", paise: 0 };
+        row.paise += paise(amount);
+        totals.set(friendID, row);
+    };
+    for (const bill of bills) {
+        if (bill.group_id !== groupID) continue;
+        const shares = viewerShares(bill);
+        const others = shares
+            ? shares.filter((share) => !share.is_viewer).map((share) => ({ id: share.friend_id, name: share.name }))
+            : bill.participants.map((participant) => ({ id: participant.friend_id, name: participant.friend?.name }));
+        for (const other of others) {
+            const effect = billEffectWith(bill, other.id);
+            if (effect !== null) add(other.id, other.name, effect);
+        }
+    }
+    for (const settlement of settlements) {
+        if (settlement.group_id === groupID) add(settlement.friend_id, undefined, settlementEffect(settlement));
+    }
+    const people = [...totals.entries()]
+        .filter(([, row]) => row.paise !== 0)
+        .map(([friendID, row]) => ({ friendID, name: row.name, amount: row.paise / 100 }))
+        .sort((a, b) => a.amount - b.amount || a.name.localeCompare(b.name));
+    return { net: people.reduce((total, person) => total + paise(person.amount), 0) / 100, people };
+}
+
+export interface LedgerMonth<Entry extends { date: string } = LedgerEntry> { month: string; label: string; entries: Entry[] }
+
+export function byMonth<Entry extends { date: string }>(entries: Entry[]): LedgerMonth<Entry>[] {
+    const months: LedgerMonth<Entry>[] = [];
     for (const entry of entries) {
         const month = entry.date.slice(0, 7);
         let group = months.at(-1);

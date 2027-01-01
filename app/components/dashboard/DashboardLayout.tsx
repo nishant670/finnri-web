@@ -1,64 +1,71 @@
 "use client";
 
-import React, { FormEvent, useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import React, { FormEvent, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import {
     Bell,
-    CalendarClock,
     CheckCheck,
-    ChartNoAxesColumnIncreasing,
-    CreditCard,
+    ChevronRight,
+    CircleUserRound,
+    House,
     Inbox,
-    HandCoins,
-    LayoutDashboard,
-    LogOut,
-    Menu,
     Search,
     ShieldAlert,
-    Settings,
     TableProperties,
+    TrendingUp,
+    Users,
     Wallet,
     X,
+    type LucideIcon,
 } from "lucide-react";
 import { cn } from "@/app/lib/utils";
 import { useAuth } from "@/app/context/AuthContext";
 import { AppNotification, NotificationsAPI } from "@/app/lib/api";
 import { formatDate } from "@/app/lib/format";
 import { notificationDestination } from "@/app/lib/notifications";
+import { isPage, PLACES, placeFor, sectionTabs, SIDEBAR, sidebarRowFor, type ShellPage } from "@/app/lib/shell-nav";
 import GuestClaimModal from "@/app/components/dashboard/GuestClaimModal";
+import HomeScreenCard from "@/app/components/dashboard/HomeScreenCard";
+import { ShellProvider } from "@/app/components/dashboard/shell-context";
 import BrandMark from "@/app/components/ui/BrandMark";
 
-/** The sidebar, in the three groups board R9-Drawer draws. Insights now live on Overview and Reports. */
-const NAV_GROUPS = [
-    {
-        label: "Workspace",
-        items: [
-            { name: "Overview", href: "/dashboard", icon: LayoutDashboard },
-            { name: "Transactions", href: "/dashboard/transactions", icon: TableProperties },
-            { name: "Reports", href: "/dashboard/reports", icon: ChartNoAxesColumnIncreasing },
-            { name: "Budgets & bills", href: "/dashboard/tools", icon: CalendarClock },
-        ],
-    },
-    {
-        label: "Money",
-        items: [
-            { name: "Accounts", href: "/dashboard/accounts", icon: Wallet },
-            { name: "Splits", href: "/dashboard/splits", icon: HandCoins },
-        ],
-    },
-    {
-        label: "Account",
-        items: [
-            { name: "Plan & billing", href: "/dashboard/billing", icon: CreditCard },
-            { name: "Settings", href: "/dashboard/settings", icon: Settings },
-        ],
-    },
-];
+/**
+ * The signed-in app's frame (web refresh, step 1).
+ *
+ * A phone gets the app's five places along a bottom bar: Insights, Money,
+ * Home, Splits, Profile. A desktop gets a sidebar: Home, Transactions,
+ * Insights, Money, Splits, and the person at its foot. Where each page lives
+ * is in `app/lib/shell-nav.ts`; a place with more than one page shows them as
+ * tabs across its top, so every page the old menu had is still one tap away.
+ */
+const ICONS: Record<string, LucideIcon> = {
+    insights: TrendingUp,
+    money: Wallet,
+    home: House,
+    splits: Users,
+    profile: CircleUserRound,
+    transactions: TableProperties,
+};
 
-const NAV_ITEMS = NAV_GROUPS.flatMap((group) => group.items);
-
-const isActive = (href: string, pathname: string) => href === "/dashboard" ? pathname === href : pathname.startsWith(href);
+/** The pages of a place, as a row of tabs. */
+function SectionTabs({ pages, pathname, label, className }: { pages: ShellPage[]; pathname: string; label: string; className?: string }) {
+    if (!pages.length) return null;
+    return (
+        <nav aria-label={label} className={cn("max-w-full overflow-x-auto", className)}>
+            <ul className="inline-flex gap-1 rounded-full bg-track p-1">
+                {pages.map((page) => {
+                    const active = isPage(page.href, pathname);
+                    return (
+                        <li key={page.href}>
+                            <Link href={page.href} aria-current={active ? "page" : undefined} className={cn("flex min-h-11 items-center whitespace-nowrap rounded-full px-4 text-sm lg:min-h-10", active ? "border border-edge bg-card font-extrabold shadow-lift" : "font-semibold text-muted hover:text-foreground")}>{page.name}</Link>
+                        </li>
+                    );
+                })}
+            </ul>
+        </nav>
+    );
+}
 
 function notificationTime(value: string) {
     const date = new Date(value);
@@ -81,7 +88,8 @@ function useHydrated() {
 }
 
 export default function DashboardLayout({ children }: { children: React.ReactNode }) {
-    const [isSidebarOpen, setIsSidebarOpen] = useState(false);
+    // A page can ask for the phone's whole screen (an open group does): see shell-context.tsx.
+    const [focused, setFocused] = useState(false);
     const [isNotificationsOpen, setIsNotificationsOpen] = useState(false);
     const [notifications, setNotifications] = useState<AppNotification[]>([]);
     const [unreadCount, setUnreadCount] = useState(0);
@@ -90,12 +98,11 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
     const [isMobileSearchOpen, setIsMobileSearchOpen] = useState(false);
     const [guestPromptDismissed, setGuestPromptDismissed] = useState(false);
     const notificationPanelRef = useRef<HTMLDivElement | null>(null);
-    const menuButtonRef = useRef<HTMLButtonElement | null>(null);
     const pathname = usePathname();
     const router = useRouter();
     const searchParams = useSearchParams();
     const transactionQuery = pathname.startsWith("/dashboard/transactions") ? searchParams.get("q") || "" : "";
-    const { user, isSignedIn, isLoading, logout, beginGuestClaim } = useAuth();
+    const { user, isSignedIn, isLoading, beginGuestClaim } = useAuth();
     const isHydrated = useHydrated();
 
     useEffect(() => {
@@ -137,18 +144,6 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
         return () => document.removeEventListener("mousedown", handleClick);
     }, []);
 
-    useEffect(() => {
-        if (!isSidebarOpen) return;
-        const menuButton = menuButtonRef.current;
-        const previousOverflow = document.body.style.overflow;
-        document.body.style.overflow = "hidden";
-        const onKeyDown = (event: KeyboardEvent) => {
-            if (event.key === "Escape") { setIsSidebarOpen(false); menuButtonRef.current?.focus(); }
-        };
-        document.addEventListener("keydown", onKeyDown);
-        return () => { document.removeEventListener("keydown", onKeyDown); document.body.style.overflow = previousOverflow; menuButton?.focus(); };
-    }, [isSidebarOpen]);
-
     const handleSearch = (event: FormEvent<HTMLFormElement>) => {
         event.preventDefault();
         const query = String(new FormData(event.currentTarget).get("q") || "").trim();
@@ -170,10 +165,12 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
         if (destination) router.push(destination);
     };
 
-    const pageTitle = NAV_ITEMS.find((item) => isActive(item.href, pathname))?.name ?? "Dashboard";
+    const place = placeFor(pathname);
+    const sidebarRow = sidebarRowFor(pathname);
+    const shell = useMemo(() => ({ setFocused }), []);
 
     if (!isHydrated || isLoading || !isSignedIn) {
-        return <div className="min-h-screen grid place-items-center bg-background text-sm font-semibold text-muted">Opening your dashboard…</div>;
+        return <div className="grid min-h-dvh place-items-center bg-background text-sm font-semibold text-muted">Opening your dashboard…</div>;
     }
 
     const searchForm = (className: string, autoFocus = false) => (
@@ -192,132 +189,134 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
         </form>
     );
 
+    const initial = (user?.username || "G").slice(0, 1).toUpperCase();
+
     return (
-        <div className="font-body min-h-screen bg-background text-foreground lg:flex">
-            <a href="#dashboard-content" className="fixed left-4 top-3 z-[180] -translate-y-20 rounded-xl bg-accent px-4 py-3 text-sm font-bold text-on-accent transition-transform focus:translate-y-0">Skip to content</a>
-            {isSidebarOpen && (
-                <button
-                    className="fixed inset-0 z-40 bg-black/50 lg:hidden"
-                    aria-label="Close navigation"
-                    onClick={() => setIsSidebarOpen(false)}
-                />
-            )}
-            <aside id="dashboard-sidebar" className={cn(
-                "fixed inset-y-0 left-0 z-50 flex w-[min(300px,80vw)] flex-col border-r border-border bg-card px-3 py-4 transition-transform lg:sticky lg:top-0 lg:h-screen lg:w-[260px] lg:translate-x-0",
-                isSidebarOpen ? "translate-x-0" : "-translate-x-full",
-            )}>
-                <div className="flex h-14 items-center justify-between px-2">
-                    <Link href="/dashboard" aria-label="Finnri overview" onClick={() => setIsSidebarOpen(false)}>
+        <ShellProvider value={shell}>
+            <div className="font-body min-h-dvh bg-background text-foreground lg:flex">
+                <a href="#dashboard-content" className="fixed left-4 top-3 z-[180] -translate-y-20 rounded-xl bg-accent px-4 py-3 text-sm font-bold text-on-accent transition-transform focus:translate-y-0">Skip to content</a>
+
+                {/* Desktop: the sidebar. */}
+                <aside className="sticky top-0 hidden h-screen w-[256px] shrink-0 flex-col bg-block px-4 pb-4 pt-6 lg:flex">
+                    <Link href="/dashboard" aria-label="Finnri home" className="flex h-11 items-center px-3">
                         <BrandMark compact tagline={false} />
                     </Link>
-                    <button className="grid h-11 w-11 place-items-center rounded-xl text-foreground lg:hidden" onClick={() => setIsSidebarOpen(false)} aria-label="Close navigation">
-                        <X className="h-6 w-6" />
-                    </button>
+                    <nav className="mt-6 flex-1 space-y-1 overflow-y-auto" aria-label="Main">
+                        {SIDEBAR.map((row) => {
+                            const active = sidebarRow === row.id;
+                            const Icon = ICONS[row.id];
+                            return (
+                                <Link key={row.id} href={row.href} aria-current={active ? "page" : undefined} className={cn("flex h-12 items-center gap-3 rounded-full border px-4 text-[15px] transition-colors", active ? "border-edge bg-card font-extrabold shadow-lift" : "border-transparent font-semibold hover:bg-card/50")}>
+                                    <Icon className={cn("h-5 w-5 shrink-0", active ? "text-eyebrow" : "text-muted")} strokeWidth={active ? 2.2 : 1.9} />
+                                    {row.name}
+                                </Link>
+                            );
+                        })}
+                    </nav>
+
+                    {user?.is_guest && !guestPromptDismissed && <div className="mb-3 rounded-[22px] border border-edge bg-card p-3 shadow-lift">
+                        <div className="flex items-start gap-2"><ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-warning" /><div className="min-w-0 flex-1"><p className="text-xs font-extrabold">Save this workspace</p><p className="mt-1 text-[11px] leading-4 text-muted">Clearing browser data or switching devices can permanently lose this guest data.</p></div><button type="button" onClick={() => { sessionStorage.setItem("finnri_guest_prompt_dismissed", "1"); setGuestPromptDismissed(true); }} className="rounded p-1 text-muted hover:text-foreground" aria-label="Dismiss save workspace prompt"><X className="h-3.5 w-3.5" /></button></div>
+                        <button type="button" onClick={beginGuestClaim} className="mt-3 min-h-9 w-full rounded-full bg-track px-3 text-xs font-extrabold">Save workspace</button>
+                    </div>}
+                    <Link href="/dashboard/settings" aria-current={place.id === "profile" ? "page" : undefined} className={cn("flex items-center gap-3 rounded-[22px] border p-2.5 transition-colors", place.id === "profile" ? "border-edge bg-card shadow-lift" : "border-transparent bg-card/50 hover:bg-card")}>
+                        <span className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-selected text-sm font-extrabold text-eyebrow">{initial}</span>
+                        <span className="min-w-0 flex-1">
+                            <span className="block truncate text-sm font-extrabold">{user?.username || "Guest"}</span>
+                            <span className="block truncate text-xs text-muted">Profile and settings</span>
+                        </span>
+                        <ChevronRight className="h-4 w-4 shrink-0 text-muted" aria-hidden />
+                    </Link>
+                </aside>
+
+                <div className="min-w-0 flex-1">
+                    <header className={cn("sticky top-0 z-30 bg-background/95 pt-[var(--safe-top)] backdrop-blur-xl", focused && "max-lg:hidden")}>
+                        <div className="flex h-16 items-center gap-1 pl-[max(1rem,var(--safe-left))] pr-[max(0.5rem,var(--safe-right))] sm:px-6 lg:h-[68px] lg:gap-4 lg:px-8">
+                            <p className="min-w-0 flex-1 truncate text-[22px] font-extrabold lg:hidden">{place.name}</p>
+                            {searchForm("hidden max-w-[460px] flex-1 lg:block")}
+                            <div className="hidden flex-1 lg:block" />
+                            <button
+                                className="grid h-11 w-11 place-items-center rounded-full lg:hidden"
+                                onClick={() => setIsMobileSearchOpen((open) => !open)}
+                                aria-label={isMobileSearchOpen ? "Close search" : "Search transactions"}
+                                aria-expanded={isMobileSearchOpen}
+                            >
+                                {isMobileSearchOpen ? <X className="h-[22px] w-[22px]" /> : <Search className="h-[22px] w-[22px]" />}
+                            </button>
+
+                            <div className="relative" ref={notificationPanelRef}>
+                                <button
+                                    onClick={() => setIsNotificationsOpen((open) => !open)}
+                                    className="relative grid h-11 w-11 place-items-center rounded-full text-foreground lg:border lg:border-edge lg:bg-card lg:shadow-lift"
+                                    aria-label="Notifications"
+                                    aria-expanded={isNotificationsOpen}
+                                >
+                                    <Bell className="h-[22px] w-[22px] lg:h-5 lg:w-5" />
+                                    {unreadCount > 0 && <span className="absolute right-0 top-0 grid min-h-5 min-w-5 place-items-center rounded-full bg-badge px-1 text-[10px] font-bold text-white">{unreadCount > 99 ? "99+" : unreadCount}</span>}
+                                </button>
+                                {isNotificationsOpen && (
+                                    <div className="absolute right-0 mt-3 w-[min(360px,calc(100vw-2rem))] overflow-hidden rounded-[22px] border border-edge bg-card shadow-lift-lg">
+                                        <div className="flex items-center justify-between border-b border-border px-4 py-3">
+                                            <div><p className="text-sm font-extrabold">Notifications</p><p className="text-xs text-muted">{unreadCount} unread</p></div>
+                                            <button
+                                                onClick={async () => { await NotificationsAPI.markAllRead(); await loadNotifications(); }}
+                                                disabled={!unreadCount}
+                                                className="grid h-11 w-11 place-items-center rounded-full text-muted hover:bg-track disabled:opacity-40"
+                                                aria-label="Mark all notifications as read"
+                                            ><CheckCheck className="h-4 w-4" /></button>
+                                        </div>
+                                        <div className="max-h-96 overflow-y-auto">
+                                            {isNotificationsLoading ? <p className="p-6 text-center text-sm text-muted">Loading…</p> : notifications.length === 0 ? (
+                                                <div className="p-8 text-center text-muted"><Inbox className="mx-auto mb-2 h-7 w-7" /><p className="text-sm font-semibold">Nothing needs your attention</p></div>
+                                            ) : notifications.map((notification) => (
+                                                <button key={notification.id} onClick={() => void openNotification(notification)} className={cn("w-full border-b border-border px-4 py-3 text-left last:border-b-0 hover:bg-track", !notification.read_at && "bg-selected/60")}>
+                                                    <div className="flex items-start gap-3"><span className={cn("mt-1.5 h-2 w-2 shrink-0 rounded-full", notification.read_at ? "bg-border" : "bg-accent")} /><span className="min-w-0"><span className="block text-sm font-bold">{notification.title}</span><span className="mt-0.5 block text-xs leading-5 text-muted">{notification.body}</span><span className="mt-1 block text-xs text-muted">{notificationTime(notification.created_at)}</span></span></div>
+                                                </button>
+                                            ))}
+                                        </div>
+                                    </div>
+                                )}
+                            </div>
+                        </div>
+                        {isMobileSearchOpen ? <div className="px-4 pb-3 lg:hidden">{searchForm("w-full", true)}</div> : null}
+                        <SectionTabs pages={sectionTabs(pathname, false)} pathname={pathname} label={`${place.name} pages`} className="px-4 pb-3 lg:hidden" />
+                    </header>
+                    <main
+                        id="dashboard-content"
+                        tabIndex={-1}
+                        className={cn(
+                            "mx-auto max-w-[1600px] outline-none sm:px-6 lg:px-8 lg:py-7",
+                            focused
+                                ? "max-lg:p-0!"
+                                : "pb-[calc(var(--tabbar-space)+1.5rem)] pl-[max(1rem,var(--safe-left))] pr-[max(1rem,var(--safe-right))] pt-2 lg:pb-7",
+                        )}
+                    >
+                        <SectionTabs pages={sectionTabs(pathname, true)} pathname={pathname} label={`${place.name} pages`} className="mb-5 hidden lg:block" />
+                        {children}
+                    </main>
                 </div>
 
-                <nav className="mt-2 flex-1 overflow-y-auto" aria-label="Dashboard navigation">
-                    {NAV_GROUPS.map((group) => (
-                        <div key={group.label} className="mb-4">
-                            <p className="mx-3 mb-1.5 mt-2 text-xs font-semibold text-muted">{group.label}</p>
-                            {group.items.map((item) => {
-                                const active = isActive(item.href, pathname);
+                {/* Phone: the five places. Hidden while a page has the whole screen. */}
+                {!focused && (
+                    <nav aria-label="Main" data-shell-tabbar className="pointer-events-none fixed inset-x-0 bottom-0 z-40 pb-[calc(12px+var(--safe-bottom))] pl-[max(0.75rem,var(--safe-left))] pr-[max(0.75rem,var(--safe-right))] lg:hidden">
+                        <ul className="pointer-events-auto mx-auto flex h-16 max-w-[440px] items-center gap-1 rounded-full border border-edge bg-card px-2 shadow-tab">
+                            {PLACES.map((item) => {
+                                const active = item.id === place.id;
+                                const Icon = ICONS[item.id];
                                 return (
-                                    <Link
-                                        key={item.href}
-                                        href={item.href}
-                                        aria-current={active ? "page" : undefined}
-                                        onClick={() => setIsSidebarOpen(false)}
-                                        className={cn(
-                                            "flex h-11 items-center gap-3 rounded-xl px-3 text-[15px] transition-colors",
-                                            active ? "bg-selected font-bold" : "font-medium hover:bg-track",
-                                        )}
-                                    >
-                                        <item.icon className={cn("h-5 w-5 shrink-0", active ? "text-accent" : "text-muted")} strokeWidth={1.8} />
-                                        {item.name}
-                                    </Link>
+                                    <li key={item.id} className={active ? "shrink-0" : "min-w-0 flex-1"}>
+                                        <Link href={item.href} aria-current={active ? "page" : undefined} aria-label={item.name} className={cn("flex h-12 items-center justify-center gap-2 rounded-full transition-colors", active ? "bg-selected px-4 font-extrabold" : "text-muted")}>
+                                            <Icon className={cn("h-[22px] w-[22px] shrink-0", active && "text-eyebrow")} strokeWidth={active ? 2.2 : 1.9} aria-hidden />
+                                            {active && <span className="text-sm" aria-hidden>{item.name}</span>}
+                                        </Link>
+                                    </li>
                                 );
                             })}
-                        </div>
-                    ))}
-                </nav>
-
-                <div className="pt-2">
-                    {user?.is_guest && !guestPromptDismissed && <div className="mb-3 rounded-2xl border border-border bg-warning-surface p-3">
-                        <div className="flex items-start gap-2"><ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-warning" /><div className="min-w-0 flex-1"><p className="text-xs font-bold">Save this workspace</p><p className="mt-1 text-[11px] leading-4 text-muted">Clearing browser data or switching devices can permanently lose this guest data.</p></div><button type="button" onClick={() => { sessionStorage.setItem("finnri_guest_prompt_dismissed", "1"); setGuestPromptDismissed(true); }} className="rounded p-1 text-muted hover:text-foreground" aria-label="Dismiss save workspace prompt"><X className="h-3.5 w-3.5" /></button></div>
-                        <button type="button" onClick={beginGuestClaim} className="mt-3 min-h-9 w-full rounded-full border border-border bg-card px-3 text-xs font-bold">Save workspace</button>
-                    </div>}
-                    <div className="flex items-center gap-3 rounded-2xl bg-track p-3">
-                        <span className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-selected text-sm font-bold text-eyebrow">
-                            {(user?.username || "G").slice(0, 1).toUpperCase()}
-                        </span>
-                        <div className="min-w-0 flex-1">
-                            <p className="truncate text-sm font-bold">{user?.username || "Guest"}</p>
-                            <p className="truncate text-xs text-muted">{user?.is_guest ? "Guest workspace" : user?.email || user?.phone}</p>
-                        </div>
-                        <button onClick={logout} className="grid h-10 w-10 shrink-0 place-items-center rounded-xl text-muted hover:bg-card hover:text-foreground" aria-label="Sign out" title="Sign out">
-                            <LogOut className="h-5 w-5" />
-                        </button>
-                    </div>
-                </div>
-            </aside>
-
-            <div className="min-w-0 flex-1">
-                <header className="sticky top-0 z-30 border-b border-border bg-background/95 backdrop-blur-xl">
-                    <div className="flex h-16 items-center gap-2 px-3 sm:px-6 lg:h-[68px] lg:gap-4 lg:px-8">
-                        <button ref={menuButtonRef} className="grid h-11 w-11 place-items-center rounded-xl lg:hidden" onClick={() => setIsSidebarOpen(true)} aria-label="Open navigation" aria-expanded={isSidebarOpen} aria-controls="dashboard-sidebar">
-                            <Menu className="h-6 w-6" />
-                        </button>
-                        <p className="font-display min-w-0 flex-1 truncate text-xl font-bold lg:hidden">{pageTitle}</p>
-                        {searchForm("hidden max-w-[460px] flex-1 lg:block")}
-                        <div className="hidden flex-1 lg:block" />
-                        <button
-                            className="grid h-11 w-11 place-items-center rounded-xl lg:hidden"
-                            onClick={() => setIsMobileSearchOpen((open) => !open)}
-                            aria-label={isMobileSearchOpen ? "Close search" : "Search transactions"}
-                            aria-expanded={isMobileSearchOpen}
-                        >
-                            {isMobileSearchOpen ? <X className="h-6 w-6" /> : <Search className="h-6 w-6" />}
-                        </button>
-
-                        <div className="relative" ref={notificationPanelRef}>
-                            <button
-                                onClick={() => setIsNotificationsOpen((open) => !open)}
-                                className="relative grid h-11 w-11 place-items-center rounded-full text-foreground lg:border lg:border-border"
-                                aria-label="Notifications"
-                                aria-expanded={isNotificationsOpen}
-                            >
-                                <Bell className="h-5 w-5" />
-                                {unreadCount > 0 && <span className="absolute -right-0.5 -top-0.5 grid min-h-5 min-w-5 place-items-center rounded-full bg-accent px-1 text-[10px] font-bold text-on-accent">{unreadCount > 99 ? "99+" : unreadCount}</span>}
-                            </button>
-                            {isNotificationsOpen && (
-                                <div className="absolute right-0 mt-3 w-[min(360px,calc(100vw-2rem))] overflow-hidden rounded-2xl border border-border bg-card shadow-2xl">
-                                    <div className="flex items-center justify-between border-b border-border px-4 py-3">
-                                        <div><p className="text-sm font-bold">Notifications</p><p className="text-xs text-muted">{unreadCount} unread</p></div>
-                                        <button
-                                            onClick={async () => { await NotificationsAPI.markAllRead(); await loadNotifications(); }}
-                                            disabled={!unreadCount}
-                                            className="grid h-10 w-10 place-items-center rounded-xl text-muted hover:bg-track disabled:opacity-40"
-                                            aria-label="Mark all notifications as read"
-                                        ><CheckCheck className="h-4 w-4" /></button>
-                                    </div>
-                                    <div className="max-h-96 overflow-y-auto">
-                                        {isNotificationsLoading ? <p className="p-6 text-center text-sm text-muted">Loading…</p> : notifications.length === 0 ? (
-                                            <div className="p-8 text-center text-muted"><Inbox className="mx-auto mb-2 h-7 w-7" /><p className="text-sm font-semibold">Nothing needs your attention</p></div>
-                                        ) : notifications.map((notification) => (
-                                            <button key={notification.id} onClick={() => void openNotification(notification)} className={cn("w-full border-b border-border px-4 py-3 text-left last:border-b-0 hover:bg-track", !notification.read_at && "bg-selected/60")}>
-                                                <div className="flex items-start gap-3"><span className={cn("mt-1.5 h-2 w-2 shrink-0 rounded-full", notification.read_at ? "bg-border" : "bg-accent")} /><span className="min-w-0"><span className="block text-sm font-bold">{notification.title}</span><span className="mt-0.5 block text-xs leading-5 text-muted">{notification.body}</span><span className="mt-1 block text-xs text-muted">{notificationTime(notification.created_at)}</span></span></div>
-                                            </button>
-                                        ))}
-                                    </div>
-                                </div>
-                            )}
-                        </div>
-                    </div>
-                    {isMobileSearchOpen ? <div className="px-4 pb-3 lg:hidden">{searchForm("w-full", true)}</div> : null}
-                </header>
-                <main id="dashboard-content" tabIndex={-1} className="mx-auto max-w-[1600px] px-4 py-4 sm:px-6 lg:px-8 lg:py-7">{children}</main>
+                        </ul>
+                    </nav>
+                )}
+                <HomeScreenCard aboveTabBar={!focused} />
+                <GuestClaimModal />
             </div>
-            <GuestClaimModal />
-        </div>
+        </ShellProvider>
     );
 }

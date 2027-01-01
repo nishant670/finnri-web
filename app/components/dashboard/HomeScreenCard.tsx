@@ -1,0 +1,82 @@
+"use client";
+
+import React, { useCallback, useEffect, useState } from "react";
+import { X } from "lucide-react";
+import Sheet, { sheetPrimary, sheetQuiet } from "@/app/components/ui/Sheet";
+import { BRAND_CHARCOAL, BRAND_CORAL, MARK_PATH, TILE_MARK_TRANSFORM } from "@/app/lib/brand";
+import { readHomeScreenState, rememberHomeScreenDone, rememberHomeScreenLater, SETTLE_SAVED_EVENT, shouldOfferHomeScreen } from "@/app/lib/home-screen";
+import { cn } from "@/app/lib/utils";
+
+const STEPS = [
+    { title: "Tap Share", body: "In Safari’s bar, below. It may sit behind the ••• button." },
+    { title: "Choose “Add to Home Screen”", body: "Scroll the list if you don’t see it." },
+    { title: "Tap Add", body: "Leave “Open as Web App” switched on." },
+];
+
+function isStandalone() {
+    return (navigator as Navigator & { standalone?: boolean }).standalone === true || window.matchMedia("(display-mode: standalone)").matches;
+}
+
+/**
+ * "Put Finnri on your Home Screen", offered in Safari on an iPhone once a
+ * settle-up has been saved. The rules are in `app/lib/home-screen.ts`.
+ * `aboveTabBar` lifts the card clear of the phone's bottom bar when it shows.
+ */
+export default function HomeScreenCard({ aboveTabBar }: { aboveTabBar: boolean }) {
+    const [offered, setOffered] = useState(false);
+    const [stepsOpen, setStepsOpen] = useState(false);
+
+    const check = useCallback(() => {
+        setOffered(shouldOfferHomeScreen(readHomeScreenState({ userAgent: navigator.userAgent, standalone: isStandalone(), local: localStorage, session: sessionStorage })));
+    }, []);
+
+    useEffect(() => {
+        queueMicrotask(check);
+        window.addEventListener(SETTLE_SAVED_EVENT, check);
+        return () => window.removeEventListener(SETTLE_SAVED_EVENT, check);
+    }, [check]);
+
+    const done = () => { rememberHomeScreenDone(localStorage); setStepsOpen(false); setOffered(false); };
+    const later = () => { rememberHomeScreenLater(sessionStorage); setStepsOpen(false); setOffered(false); };
+
+    if (!offered) return null;
+    return (
+        <>
+            <aside aria-label="Put Finnri on your Home Screen" className={cn("fixed inset-x-4 z-[35] mx-auto max-w-md lg:hidden", aboveTabBar ? "bottom-[calc(var(--tabbar-space)+8px)]" : "bottom-[calc(12px+var(--safe-bottom))]")}>
+                <div className="flex items-center gap-3 rounded-[24px] border border-edge bg-card py-2.5 pl-3 pr-1 shadow-lift-lg">
+                    <svg aria-hidden="true" viewBox="0 0 100 100" className="h-10 w-10 shrink-0">
+                        <rect width="100" height="100" rx="24" fill={BRAND_CHARCOAL} />
+                        <path d={MARK_PATH} fill={BRAND_CORAL} transform={TILE_MARK_TRANSFORM} />
+                    </svg>
+                    <div className="min-w-0 flex-1">
+                        <p className="text-sm font-extrabold leading-[1.3]">Put Finnri on your Home Screen</p>
+                        <p className="mt-0.5 text-xs text-muted">Full screen, like an app</p>
+                    </div>
+                    <button type="button" onClick={() => setStepsOpen(true)} className="min-h-11 shrink-0 rounded-full bg-accent px-4 text-sm font-extrabold text-on-accent shadow-button">Show me</button>
+                    <button type="button" onClick={done} aria-label="Close" className="grid h-11 w-11 shrink-0 place-items-center rounded-full"><X className="h-[18px] w-[18px]" strokeWidth={2.2} /></button>
+                </div>
+            </aside>
+            {stepsOpen && (
+                <Sheet
+                    onClose={() => setStepsOpen(false)}
+                    title="Put Finnri on your Home Screen"
+                    description="Three taps, about ten seconds."
+                    footer={<div className="flex gap-2"><button type="button" onClick={later} className={sheetQuiet}>Not now</button><button type="button" onClick={done} className={sheetPrimary}>Got it</button></div>}
+                >
+                    <ol className="space-y-2.5">
+                        {STEPS.map((step, index) => (
+                            <li key={step.title} className="flex items-start gap-3 rounded-[22px] border border-edge bg-card p-4 shadow-lift">
+                                <span className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-selected text-sm font-extrabold text-eyebrow" aria-hidden>{index + 1}</span>
+                                <span className="min-w-0">
+                                    <span className="block text-[15px] font-extrabold leading-6">{step.title}</span>
+                                    <span className="mt-0.5 block text-[13px] leading-5 text-muted">{step.body}</span>
+                                </span>
+                            </li>
+                        ))}
+                    </ol>
+                    <p className="px-1 pt-4 text-[13px] leading-5 text-muted">Then open Finnri from its icon. You stay signed in, and it fills the screen.</p>
+                </Sheet>
+            )}
+        </>
+    );
+}

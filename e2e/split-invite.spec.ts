@@ -24,7 +24,13 @@ async function mockSplits(page: Page, start: { signedIn: boolean; member: boolea
         const json = (body: unknown, status = 200) => route.fulfill({ status, json: body });
         if (path === `/invites/${TOKEN}/preview` && state.expired) return json(gone, 410);
         if (path === `/invites/${TOKEN}/preview`) return json({ token: TOKEN, group_id: GROUP.id, group_name: GROUP.name, owner_name: "Asha", member_count: 1, status: "active" });
-        if (!state.signedIn) return json({ error: "unauthorized" }, 401);
+        if (!state.signedIn) {
+            // The real proxy ends the session with the API's 401: the session
+            // cookie goes, and the profile it keeps beside it.
+            await page.context().clearCookies({ name: "finnri_session" });
+            await page.context().clearCookies({ name: "finnri_profile" });
+            return json({ error: "unauthorized" }, 401);
+        }
         if (path.startsWith(`/invites/${TOKEN}`) && state.expired === "for newcomers" && !state.member) return json(gone, 410);
         if (path === `/invites/${TOKEN}`) return json({ token: TOKEN, group: GROUP, owner_name: "Asha", member_count: 1, status: "active" });
         if (path === `/invites/${TOKEN}/accept`) {
@@ -51,7 +57,7 @@ const rememberProfile = (page: Page, username = PROFILE.username) => page.addIni
 /** Signed in for real: the proxy holds a cookie and the page knows the profile. */
 async function signIn(page: Page) {
     await page.goto("/login");
-    await page.getByRole("button", { name: /Continue as a guest/ }).click();
+    await page.getByRole("button", { name: /Start for free/ }).click();
     await page.waitForURL("**/dashboard");
 }
 
@@ -73,8 +79,8 @@ test.beforeEach(async ({ context, baseURL }) => {
 test("a guest who signs in from an invite is asked only for their name", async ({ page }) => {
     const state = await mockSplits(page, { signedIn: false, member: false });
     await page.goto(INVITE);
-    await page.getByRole("button", { name: "Sign in and join on the web" }).click();
-    await page.getByRole("button", { name: /Continue as a guest/ }).click();
+    await page.getByRole("button", { name: "Sign in and join" }).click();
+    await page.getByRole("button", { name: /Start for free/ }).click();
     await giveName(page);
     await expectInGroup(page);
     await expect(page.getByText("You joined Test group")).toBeVisible();
@@ -85,9 +91,9 @@ test("a browser whose session has expired still lands in the group after signing
     const state = await mockSplits(page, { signedIn: false, member: false });
     await rememberProfile(page);
     await page.goto(INVITE);
-    await page.getByRole("button", { name: /join on the web/i }).click();
+    await page.getByRole("button", { name: "Sign in and join" }).click();
     await page.waitForURL("**/login");
-    await page.getByRole("button", { name: /Continue as a guest/ }).click();
+    await page.getByRole("button", { name: /Start for free/ }).click();
     await giveName(page);
     await expectInGroup(page);
     expect(state.accepts).toBe(1);
@@ -102,7 +108,7 @@ test("a session that dies on the join click comes back to the same join", async 
     state.signedIn = false;
     await join.click();
     await page.waitForURL("**/login");
-    await page.getByRole("button", { name: /Continue as a guest/ }).click();
+    await page.getByRole("button", { name: /Start for free/ }).click();
     await giveName(page);
     await expectInGroup(page);
     expect(state.accepts).toBe(1);
@@ -137,7 +143,7 @@ test("a session that expires inside the dashboard returns to the same page", asy
     state.signedIn = false;
     await page.goto("/dashboard/splits");
     await page.waitForURL("**/login");
-    await page.getByRole("button", { name: /Continue as a guest/ }).click();
+    await page.getByRole("button", { name: /Start for free/ }).click();
     await page.waitForURL("**/dashboard/splits");
 });
 
@@ -164,7 +170,7 @@ test("a tap on sign-in shows at once, however slow the network", async ({ page }
     const held = new Promise<void>((resolve) => { release = resolve; });
     await page.route(/\/login\?_rsc=/, async (route) => { await held; await route.continue(); });
     await page.goto(INVITE);
-    await page.getByRole("button", { name: "Sign in and join on the web" }).click();
+    await page.getByRole("button", { name: "Sign in and join" }).click();
     await expect(page.getByRole("button", { name: "Opening sign-in" })).toBeDisabled();
     release();
     await page.waitForURL("**/login");
@@ -175,9 +181,23 @@ test("a guest whose browser storage was cleared is still the same guest", async 
     await signIn(page);
     const kept = (await context.cookies()).find((cookie) => cookie.name === "finnri_guest");
     expect(kept?.httpOnly).toBe(true);
+    // Safari clears a site's storage after a week away; here the session has
+    // ended too, so the only thing left is the guest cookie.
     await page.evaluate(() => localStorage.clear());
+    await context.clearCookies({ name: "finnri_session" });
+    await context.clearCookies({ name: "finnri_profile" });
     await signIn(page);
     expect((await context.cookies()).find((cookie) => cookie.name === "finnri_guest")?.value).toBe(kept?.value);
+});
+
+test("a browser that lost its storage but kept its session is still signed in", async ({ page }) => {
+    await mockSplits(page, { signedIn: true, member: true });
+    await signIn(page);
+    await page.evaluate(() => localStorage.clear());
+    await page.goto("/dashboard/splits");
+    await expect(page.getByRole("heading", { level: 1, name: "Splits" })).toBeAttached();
+    await expect(page).toHaveURL(/\/dashboard\/splits/);
+    expect(await page.evaluate(() => JSON.parse(localStorage.getItem("finnri_user") || "{}").uuid)).toBe(PROFILE.uuid);
 });
 
 test("someone removed from the group has to join again", async ({ page }) => {
@@ -218,7 +238,7 @@ test("a member who is signed out gets back in from an expired link", async ({ pa
     const state = await mockSplits(page, { signedIn: false, member: true, expired: "for newcomers" });
     await page.goto(INVITE);
     await page.getByRole("button", { name: "Sign in to open it" }).click();
-    await page.getByRole("button", { name: /Continue as a guest/ }).click();
+    await page.getByRole("button", { name: /Start for free/ }).click();
     await expectInGroup(page);
     expect(state.accepts).toBe(0);
 });
@@ -226,9 +246,9 @@ test("a member who is signed out gets back in from an expired link", async ({ pa
 test("a link that expires while someone signs in still lets them join", async ({ page }) => {
     const state = await mockSplits(page, { signedIn: false, member: false });
     await page.goto(INVITE);
-    await page.getByRole("button", { name: "Sign in and join on the web" }).click();
+    await page.getByRole("button", { name: "Sign in and join" }).click();
     state.expired = "just now";
-    await page.getByRole("button", { name: /Continue as a guest/ }).click();
+    await page.getByRole("button", { name: /Start for free/ }).click();
     await giveName(page);
     await expectInGroup(page);
     expect(state.accepts).toBe(1);

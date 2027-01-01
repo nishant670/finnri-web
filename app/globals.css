@@ -1,5 +1,8 @@
 @import "tailwindcss";
 @custom-variant dark (&:where(.dark, .dark *));
+/* `app:` styles apply only inside the app's look (`.app-look`, further down),
+   so a shared piece can dress for the app and stay as it is on the admin pages. */
+@custom-variant app (&:where(.app-look, .app-look *));
 
 :root {
   --background: #FDF5F7;
@@ -34,6 +37,21 @@
      add utilities instead of redefining rounded-xl/2xl for every small control. */
   --panel-radius: 2rem;
   --surface-radius: 1.5rem;
+  /* Roles the app's look adds (see `.app-look` below). Outside it they fall
+     back to the site's own colours, so a shared piece never loses a value. */
+  --block: var(--accent-secondary);
+  --art: var(--bar-dim);
+  --positive-surface: rgba(21, 128, 61, 0.12);
+  --badge: #C43D52;
+  --neutral: var(--chart-grid);
+  --halo: rgba(255, 136, 101, 0.24);
+  --edge: transparent;
+  --lift-1: 0 1px 2px rgba(0, 0, 0, 0.06);
+  --lift-2: 0 10px 26px rgba(0, 0, 0, 0.14);
+  --lift-tab: 0 -8px 24px rgba(0, 0, 0, 0.08);
+  --lift-button: 0 0 #0000;
+  --toast: #2D2D2D;
+  --on-toast: #FFFFFF;
 }
 
 @keyframes dialog-enter {
@@ -51,7 +69,17 @@
   to { opacity: 1; transform: translateY(0); }
 }
 
+@keyframes sheet-enter {
+  from { transform: translateY(100%); }
+  to { transform: translateY(0); }
+}
+
 .dialog-enter { animation: dialog-enter 180ms ease-out; }
+/* The shared pop-up: up from the bottom on a phone, in from the right on a desktop. */
+.sheet-enter { animation: sheet-enter 260ms cubic-bezier(0.22, 1, 0.36, 1); }
+@media (min-width: 1024px) {
+  .sheet-enter { animation-name: drawer-enter; }
+}
 .drawer-enter { animation: drawer-enter 240ms cubic-bezier(0.22, 1, 0.36, 1); }
 /* A field the user just asked for unfolds from the control above it. */
 .disclosure-enter { animation: disclosure-enter 200ms cubic-bezier(0.22, 1, 0.36, 1); }
@@ -59,6 +87,7 @@
 @media (prefers-reduced-motion: reduce) {
   .dialog-enter,
   .drawer-enter,
+  .sheet-enter,
   .disclosure-enter { animation: none; }
 }
 
@@ -80,6 +109,18 @@
   --color-bar-dim: var(--bar-dim);
   --color-on-accent: var(--on-accent);
   --color-eyebrow: var(--eyebrow);
+  --color-block: var(--block);
+  --color-art: var(--art);
+  --color-positive-surface: var(--positive-surface);
+  --color-badge: var(--badge);
+  --color-neutral: var(--neutral);
+  --color-edge: var(--edge);
+  --color-toast: var(--toast);
+  --color-on-toast: var(--on-toast);
+  --shadow-lift: var(--lift-1);
+  --shadow-lift-lg: var(--lift-2);
+  --shadow-tab: var(--lift-tab);
+  --shadow-button: var(--lift-button);
   --radius-panel: var(--panel-radius);
   --radius-surface: var(--surface-radius);
   --font-sans: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
@@ -317,3 +358,138 @@ body {
 .range:focus-visible { outline: none; }
 .range:focus-visible::-webkit-slider-thumb { box-shadow: 0 0 0 5px color-mix(in srgb, var(--accent) 30%, transparent); }
 .range:focus-visible::-moz-range-thumb { box-shadow: 0 0 0 5px color-mix(in srgb, var(--accent) 30%, transparent); }
+
+/* ── The app's look: direction A, "Warm layers" ──────────────────────────
+   The signed-in app, sign in and split invites wear the Android app's colours
+   and its typeface. Values are the drawing code's own (docs/visual-refresh,
+   dir_a.py, mood "finnri"). Scoped to `.app-look` (app/components/ui/AppLook)
+   so the public pages, the legal pages and the admin console keep theirs. */
+.app-look {
+  --background: #F6EDE8;
+  --foreground: #2D2D2D;
+  --accent: #FF8865;
+  --accent-secondary: #FFE6DC;
+  --card: #FFFFFF;
+  --border: #EBDDD6;
+  --text-muted: rgba(45, 45, 45, 0.75);
+  --muted: rgba(45, 45, 45, 0.75);
+  --chart-grid: #D9CBC4;
+  --chart-axis: rgba(45, 45, 45, 0.75);
+  --chart-tooltip: #FFFFFF;
+  --chart-positive: #0F6B4B;
+  --glass-background: rgba(255, 255, 255, 0.7);
+  --glass-border: rgba(255, 255, 255, 0.3);
+  --selected-fill: #FFE6DC;
+  --negative: #B02A40;
+  --positive: #0F6B4B;
+  --warning: #8A5300;
+  --warning-surface: #FFF0D2;
+  --track: #EFE2DB;
+  --bar-dim: #F2B29B;
+  --on-accent: #2D2D2D;
+  --eyebrow: #B8431F;
+  --series-gain: #F0693F;
+  --block: #FFD9CB;
+  --art: #F2B29B;
+  --positive-surface: #DDF1E8;
+  --badge: #C43D52;
+  --neutral: #D9CBC4;
+  --halo: rgba(255, 136, 101, 0.24);
+  --edge: transparent;
+  --lift-1: 0 4px 14px rgba(140, 62, 30, 0.09), 0 1px 2px rgba(140, 62, 30, 0.07);
+  --lift-2: 0 10px 26px rgba(140, 62, 30, 0.14), 0 2px 4px rgba(140, 62, 30, 0.08);
+  --lift-tab: 0 -8px 24px rgba(140, 62, 30, 0.08);
+  --lift-button: 0 8px 18px rgba(255, 136, 101, 0.34);
+  --toast: #2D2D2D;
+  --on-toast: #FFF5F0;
+  --glow: rgba(255, 136, 101, 0.28);
+
+  /* `--font-app-face` is set on this same element by next/font (AppLook.tsx). */
+  --app-font: var(--font-app-face), Roboto, ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+
+  min-height: 100vh;
+  min-height: 100dvh;
+  background: var(--background);
+  color: var(--foreground);
+  font-family: var(--app-font);
+}
+
+.dark .app-look {
+  --background: #1A1513;
+  --foreground: #FFF5F0;
+  --accent: #FF8865;
+  --accent-secondary: #3B2319;
+  --card: #2B2320;
+  --border: #3C312C;
+  --text-muted: rgba(255, 245, 240, 0.75);
+  --muted: rgba(255, 245, 240, 0.75);
+  --chart-grid: #5A4C46;
+  --chart-axis: rgba(255, 245, 240, 0.75);
+  --chart-tooltip: #2B2320;
+  --chart-positive: #6EE7B7;
+  --glass-background: rgba(26, 21, 19, 0.7);
+  --glass-border: rgba(255, 255, 255, 0.1);
+  --selected-fill: #3B2319;
+  --negative: #FB7185;
+  --positive: #6EE7B7;
+  --warning: #FCD34D;
+  --warning-surface: #3A2C1C;
+  --track: #231C19;
+  --bar-dim: #5E3828;
+  --on-accent: #2D2D2D;
+  --eyebrow: #FFA98C;
+  --series-gain: #FF8865;
+  --block: #3B2319;
+  --art: #5E3828;
+  --positive-surface: #17362B;
+  --badge: #E5484D;
+  --neutral: #5A4C46;
+  --halo: rgba(255, 136, 101, 0.26);
+  --edge: rgba(255, 255, 255, 0.06);
+  --lift-1: 0 0 #0000;
+  --lift-2: 0 10px 26px rgba(0, 0, 0, 0.35);
+  --lift-tab: 0 -8px 24px rgba(0, 0, 0, 0.30);
+  --lift-button: 0 0 #0000;
+  --toast: #FFF5F0;
+  --on-toast: #2D2D2D;
+  --glow: rgba(255, 136, 101, 0.18);
+}
+
+/* One typeface for the whole app: headings and body alike. */
+.app-look .font-body,
+.app-look .font-display {
+  font-family: var(--app-font);
+}
+.app-look .font-display { letter-spacing: -0.02em; }
+
+/* What shows when the page is pulled past its edge, and around the notch. */
+html:has(.app-look) body { background: #F6EDE8; }
+html.dark:has(.app-look) body { background: #1A1513; }
+
+/* iPhone Safari zooms the page when a box you type in has text under 16 px.
+   Big figures (an amount, a code) opt out with `data-big`. */
+@media (max-width: 1023.98px) {
+  .app-look :is(input:not([type="checkbox"], [type="radio"], [type="range"]), select, textarea):not([data-big]) {
+    font-size: 16px;
+  }
+}
+
+/* Room for the iPhone's notch, rounded corners and home bar. The values are
+   0 wherever the browser keeps the page clear of them already. */
+.app-look {
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+  --safe-left: env(safe-area-inset-left, 0px);
+  --safe-right: env(safe-area-inset-right, 0px);
+  /* The phone's bottom bar: its own height plus the gap under it. */
+  --tabbar-space: calc(64px + 12px + var(--safe-bottom));
+}
+
+/* Messages at the foot of the screen sit above the phone's bottom bar when it shows. */
+.app-look .toast-stack { bottom: calc(16px + var(--safe-bottom)); }
+@media (max-width: 1023.98px) {
+  .app-look:has([data-shell-tabbar]) .toast-stack { bottom: calc(var(--tabbar-space) + 8px); }
+  /* A sheet keeps its Save button at the foot of the screen, and a message
+     must never sit on top of it: while one is open, messages show at the top. */
+  .app-look:has([data-sheet]) .toast-stack { top: calc(12px + var(--safe-top)); bottom: auto; }
+}

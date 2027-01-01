@@ -37,6 +37,32 @@ export function clearSignedInUser(storage: KeyValueStorage) {
     storage.removeItem(LEGACY_TOKEN_STORAGE_KEY);
 }
 
+type FetchProfile = () => Promise<{ user?: unknown } | null>;
+
+/**
+ * The signed-in profile: the page's own copy, or failing that the copy this
+ * site's server keeps beside the session cookie.
+ *
+ * The second case is an iPhone's Home Screen app on its first open. iOS gave it
+ * the site's cookies, so the session is alive, and none of the site's
+ * `localStorage`, so the page has no profile to go by. The server's copy is
+ * stored here and the page carries on as signed in. Any failure means "not
+ * signed in", which is what the page would have said anyway.
+ */
+export async function restoreSignedInUser<T>(storage: KeyValueStorage, fetchProfile: FetchProfile): Promise<T | null> {
+    const stored = readStoredUser<T>(storage);
+    if (stored) return stored;
+    try {
+        const answer = await fetchProfile();
+        const user = answer?.user;
+        if (!user || typeof user !== "object") return null;
+        storeSignedInUser(storage, user);
+        return user as T;
+    } catch {
+        return null;
+    }
+}
+
 export function hadStoredSession(storage: KeyValueStorage) {
     return Boolean(storage.getItem(USER_STORAGE_KEY) || storage.getItem(LEGACY_TOKEN_STORAGE_KEY));
 }

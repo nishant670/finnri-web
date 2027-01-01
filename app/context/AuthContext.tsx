@@ -5,7 +5,7 @@ import { AUTH_SESSION_EXPIRED_EVENT, User, AuthAPI } from "@/app/lib/api";
 import { useRouter } from "next/navigation";
 import { rememberAuthReturnTo } from "@/app/lib/auth-return";
 import { guestSecret } from "@/app/lib/guest-secret";
-import { clearSignedInUser, migrateLegacySession, readStoredUser, storeSignedInUser } from "@/app/lib/session-client";
+import { clearSignedInUser, migrateLegacySession, restoreSignedInUser, storeSignedInUser } from "@/app/lib/session-client";
 
 // The session token lives in an httpOnly cookie set by this site's server
 // (app/lib/user-proxy.ts); nothing here can read it. `isSignedIn` follows the
@@ -20,6 +20,13 @@ async function postJSON(url: string, body: unknown) {
         cache: "no-store",
     });
     return { status: response.status };
+}
+
+/** The profile this site's server keeps beside the session cookie, if it has both. */
+async function fetchServerProfile() {
+    const response = await fetch("/api/session/profile", { credentials: "same-origin", cache: "no-store" });
+    if (!response.ok) return null;
+    return (await response.json()) as { user?: unknown };
 }
 
 interface AuthContextType {
@@ -70,7 +77,11 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
             // nobody is signed out by the release.
             await migrateLegacySession(localStorage, postJSON);
             if (cancelled) return;
-            setUser(readStoredUser<User>(localStorage));
+            // Usually the page's own copy. On an iPhone's Home Screen app the
+            // first open has the session cookie and no copy; the server's is used.
+            const restored = await restoreSignedInUser<User>(localStorage, fetchServerProfile);
+            if (cancelled) return;
+            setUser(restored);
             setIsLoading(false);
         };
         void restore();

@@ -34,6 +34,66 @@ export const SESSION_MAX_AGE_SECONDS = 180 * 24 * 60 * 60;
  */
 export const GUEST_COOKIE = "finnri_guest";
 
+/**
+ * The signed-in person's profile (name, email or phone, guest and PIN flags),
+ * kept beside the session cookie.
+ *
+ * The page keeps the same profile in `localStorage` and treats its presence as
+ * "signed in". When someone adds Finnri to an iPhone's Home Screen, iOS copies
+ * the site's cookies into the new app and none of its `localStorage`: the
+ * session is alive there and the page cannot tell. This cookie is how it finds
+ * out (`GET /api/session/profile`, then `restoreSignedInUser` in
+ * session-client.ts). It is not a credential: it opens nothing without the
+ * session cookie, and the API's 401 still ends a session.
+ */
+export const PROFILE_COOKIE = "finnri_profile";
+
+const PROFILE_FIELDS = ["id", "uuid", "username", "email", "phone", "is_guest", "has_pin", "biometrics_enabled", "created_at"] as const;
+// A browser drops a cookie over about 4 KB, name and attributes included.
+const PROFILE_COOKIE_MAX_LENGTH = 2400;
+
+function toBase64URL(text: string) {
+    let binary = "";
+    for (const byte of new TextEncoder().encode(text)) binary += String.fromCharCode(byte);
+    return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+
+function fromBase64URL(value: string) {
+    const binary = atob(value.replace(/-/g, "+").replace(/_/g, "/"));
+    return new TextDecoder().decode(Uint8Array.from(binary, (char) => char.charCodeAt(0)));
+}
+
+/** The cookie's value for a sign-in answer's `user`, or null when there is nothing usable to keep. */
+export function profileCookieValue(user: unknown): string | null {
+    if (!user || typeof user !== "object") return null;
+    const source = user as Record<string, unknown>;
+    if (typeof source.id !== "number" || typeof source.uuid !== "string" || !source.uuid) return null;
+    const kept: Record<string, string | number | boolean> = {};
+    for (const field of PROFILE_FIELDS) {
+        const value = source[field];
+        if (typeof value === "string" || typeof value === "number" || typeof value === "boolean") kept[field] = value;
+    }
+    const encoded = toBase64URL(JSON.stringify(kept));
+    return encoded.length <= PROFILE_COOKIE_MAX_LENGTH ? encoded : null;
+}
+
+/** The profile a cookie holds, or null for a missing, cut-off or hand-made value. */
+export function readProfileCookie(value: string | undefined): Record<string, string | number | boolean> | null {
+    if (!value || value.length > PROFILE_COOKIE_MAX_LENGTH || !/^[A-Za-z0-9_-]+$/.test(value)) return null;
+    try {
+        const parsed = JSON.parse(fromBase64URL(value)) as Record<string, unknown>;
+        if (!parsed || typeof parsed !== "object" || typeof parsed.id !== "number" || typeof parsed.uuid !== "string" || !parsed.uuid) return null;
+        const kept: Record<string, string | number | boolean> = {};
+        for (const field of PROFILE_FIELDS) {
+            const item = parsed[field];
+            if (typeof item === "string" || typeof item === "number" || typeof item === "boolean") kept[field] = item;
+        }
+        return kept;
+    } catch {
+        return null;
+    }
+}
+
 type GuestCredentials = { device_id: string; guest_secret: string };
 
 const GUEST_COOKIE_PATTERN = /^([A-Za-z0-9_-]{1,128})\.([A-Za-z0-9_-]{32,128})$/;
@@ -85,6 +145,20 @@ const SIGN_IN_PATHS = new Set([
 
 export function isSignInPath(path: string) {
     return SIGN_IN_PATHS.has(path);
+}
+
+/**
+ * The two writes whose answer carries the caller's own profile after it has
+ * changed: a new name (`PUT /v1/user`), and joining a split group under a name
+ * (`POST /v1/split/invites/<token>/accept`). The profile cookie follows them,
+ * or a guest who joined as "Rohan" would open the Home Screen app as
+ * "Guest_59d8f84f". Named one by one on purpose: a `user` in any other answer
+ * may be somebody else.
+ */
+export function answersWithOwnProfile(method: string, segments: string[]) {
+    if (method === "PUT") return segments.length === 1 && segments[0] === "user";
+    if (method === "POST") return segments.length === 4 && segments[0] === "split" && segments[1] === "invites" && segments[3] === "accept";
+    return false;
 }
 
 /**
@@ -174,6 +248,8 @@ export type ProxyResult = {
     session: SessionChange;
     /** Present after a guest sign-in: keep these credentials, or drop refused ones. */
     guest?: SessionChange;
+    /** The profile cookie (`PROFILE_COOKIE`): set with a new session, cleared with an ended one. */
+    profile?: SessionChange;
 };
 
 type FetchLike = (url: string, init: RequestInit) => Promise<Response>;
@@ -240,7 +316,10 @@ export async function forwardUserRequest(request: ProxyRequest, base: string, fe
             const token = payload.token;
             delete payload.token;
             const kept = guest && guestCookieValue(guest);
-            return { status: upstream.status, headers: responseHeaders, body: JSON.stringify(payload), session: { set: token }, ...(kept ? { guest: { set: kept } } : {}) };
+            // A new session is a new person as far as the profile goes: keep
+            // theirs, or drop the last one's when this answer carries none.
+            const profile = profileCookieValue(payload.user);
+            return { status: upstream.status, headers: responseHeaders, body: JSON.stringify(payload), session: { set: token }, ...(kept ? { guest: { set: kept } } : {}), profile: profile ? { set: profile } : { clear: true } };
         }
     }
 
@@ -249,9 +328,19 @@ export async function forwardUserRequest(request: ProxyRequest, base: string, fe
     // never leaves a browser signed in that its owner thinks is signed out.
     if (logout) session = { clear: true };
     else if (upstream.status === 401 && !signIn && request.sessionToken) session = { clear: true };
+
+    // A changed profile is kept too. The answer itself goes back untouched.
+    let changedProfile: string | null = null;
+    if (upstream.ok && request.sessionToken && answersWithOwnProfile(request.method, segments) && (responseHeaders.get("content-type") || "").includes("json")) {
+        try {
+            changedProfile = profileCookieValue((JSON.parse(new TextDecoder().decode(bytes)) as Record<string, unknown> | null)?.user);
+        } catch {
+            changedProfile = null;
+        }
+    }
     // Refused credentials would be refused every time; let the page's own try next.
     const refusedGuest = guest !== null && upstream.status === 401 && request.guestCookie;
-    return { status: upstream.status, headers: responseHeaders, body: request.method === "HEAD" ? null : bytes, session, ...(refusedGuest ? { guest: { clear: true as const } } : {}) };
+    return { status: upstream.status, headers: responseHeaders, body: request.method === "HEAD" ? null : bytes, session, ...(refusedGuest ? { guest: { clear: true as const } } : {}), ...(session && "clear" in session ? { profile: { clear: true as const } } : changedProfile ? { profile: { set: changedProfile } } : {}) };
 }
 
 /**

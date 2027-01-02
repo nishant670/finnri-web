@@ -39,11 +39,14 @@ export const GUEST_COOKIE = "finnri_guest";
  * kept beside the session cookie.
  *
  * The page keeps the same profile in `localStorage` and treats its presence as
- * "signed in". When someone adds Finnri to an iPhone's Home Screen, iOS copies
- * the site's cookies into the new app and none of its `localStorage`: the
- * session is alive there and the page cannot tell. This cookie is how it finds
- * out (`GET /api/session/profile`, then `restoreSignedInUser` in
- * session-client.ts). It is not a credential: it opens nothing without the
+ * "signed in". A browser can keep the session cookie and lose that copy: Safari
+ * clears a site's `localStorage` after a week without a visit and leaves
+ * cookies the server set, and a Mac's "Add to Dock" copies Safari's cookies
+ * into the new app and none of its storage. The session is alive there and the
+ * page cannot tell. This cookie is how it finds out
+ * (`GET /api/session/profile`, then `restoreSignedInUser` in
+ * session-client.ts). It does not help an iPhone's Home Screen app, which gets
+ * no cookies from Safari at all and starts signed out. It is not a credential: it opens nothing without the
  * session cookie, and the API's 401 still ends a session.
  */
 export const PROFILE_COOKIE = "finnri_profile";
@@ -151,7 +154,7 @@ export function isSignInPath(path: string) {
  * The two writes whose answer carries the caller's own profile after it has
  * changed: a new name (`PUT /v1/user`), and joining a split group under a name
  * (`POST /v1/split/invites/<token>/accept`). The profile cookie follows them,
- * or a guest who joined as "Rohan" would open the Home Screen app as
+ * or a guest who joined as "Rohan" would come back, storage cleared, as
  * "Guest_59d8f84f". Named one by one on purpose: a `user` in any other answer
  * may be somebody else.
  */

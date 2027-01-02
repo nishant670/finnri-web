@@ -24,6 +24,8 @@ The signed-in app, `/login` and `/invite` wear the phone app's look, direction A
 - **The frame:** `app/components/dashboard/DashboardLayout.tsx`. A phone has five places in a bottom bar (Insights, Money, Home, Splits, Profile); a desktop has a sidebar (Home, Transactions, Insights, Money, Splits, the person at the foot). Which page sits where is `app/lib/shell-nav.ts`. A screen that should fill the phone calls `useFocusedScreen`.
 - On a phone every tap target is at least 44 px and every input is 16 px text (smaller text makes iOS zoom the page); `globals.css` enforces the second, `data-big` opts a large figure out.
 - Money out shows no minus; money in shows a green plus.
+- An iPhone's Home Screen app shares nothing with Safari, no cookies and no storage, so it opens signed out (only a Mac's "Add to Dock" copies Safari's cookies). What follows from that, such as a guest not being offered the icon, is in `app/lib/home-screen.ts`.
+- To look at the app in the iOS Simulator's Safari, run `npm run dev`. The production build tells the browser to load everything over https, Safari applies that to `http://localhost` too, and `next start` shows a blank page there.
 - Not on the web for now: its own microphone, alerts, an app lock, offline saves, bank SMS, the widget.
 
 ## Rules

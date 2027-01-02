@@ -36,6 +36,18 @@ async function joinAsGuest(page: Page) {
     await expect(page.getByRole("heading", { level: 2, name: "Goa trip" })).toBeVisible();
 }
 
+/** Someone who has an account: signs in, then joins from the invite. */
+async function joinWithAccount(page: Page, request: APIRequestContext) {
+    await reset(request, { has_account: true });
+    await page.goto("/login");
+    await page.getByRole("button", { name: /Start for free/ }).click();
+    await page.waitForURL("**/dashboard");
+    await page.goto(INVITE);
+    await page.getByRole("button", { name: "Join on the web" }).click();
+    await page.waitForURL("**/dashboard/splits**");
+    await expect(page.getByRole("heading", { level: 2, name: "Goa trip" })).toBeVisible();
+}
+
 const group = (page: Page) => page.getByRole("region", { name: "Goa trip" });
 
 /** Waits for a sheet or a message to finish sliding in, so where things are can be measured. */
@@ -190,8 +202,8 @@ test("Pay by UPI shows only where you have saved that friend's UPI ID", async ({
     await expect(sheet).not.toContainText("okbank");
 });
 
-test("after the first settle-up, Safari on an iPhone is offered the Home Screen", async ({ page }) => {
-    await joinAsGuest(page);
+test("after the first settle-up, someone signed in on an iPhone is offered the Home Screen", async ({ page, request }) => {
+    await joinWithAccount(page, request);
     const card = page.getByRole("complementary", { name: "Put Finnri on your Home Screen" });
     await expect(card).toHaveCount(0);
 
@@ -212,6 +224,8 @@ test("after the first settle-up, Safari on an iPhone is offered the Home Screen"
     await expect(steps.getByText("Three taps, about ten seconds.")).toBeVisible();
     await expect(steps.getByRole("listitem")).toHaveCount(3);
     await expect(steps.getByText("Choose “Add to Home Screen”")).toBeVisible();
+    // The icon opens its own, signed-out copy of Finnri on an iPhone. The sheet says so.
+    await expect(steps.getByText(/asks you to sign in once more/)).toBeVisible();
     await steps.getByRole("button", { name: "Got it" }).click();
     await expect(card).toHaveCount(0);
     // Read once, it does not come back.
@@ -220,9 +234,19 @@ test("after the first settle-up, Safari on an iPhone is offered the Home Screen"
     await expect(card).toHaveCount(0);
 });
 
-test("the Home Screen icon opens the app signed in, though iOS copies cookies and not the saved profile", async ({ page, context }) => {
+// An iPhone's Home Screen app shares nothing with Safari, so a guest's group
+// could not be opened from the icon. They are not sent there.
+test("a guest who settles up is not offered the Home Screen", async ({ page }) => {
     await joinAsGuest(page);
-    // What the Home Screen app starts with: the site's cookies, none of its storage.
+    await group(page).getByRole("button", { name: "Settle up" }).click();
+    await page.getByRole("dialog", { name: "You paid Nishant" }).getByRole("button", { name: "Save" }).click();
+    await expect(message(page, "payment recorded with Nishant")).toBeVisible();
+    await expect(page.getByText("Put Finnri on your Home Screen")).toHaveCount(0);
+});
+
+test("the icon opens on Home, and a browser that kept its cookies and lost its storage is still signed in", async ({ page, context }) => {
+    await joinAsGuest(page);
+    // A Mac's Dock app, or Safari after it cleared this site: the cookies, none of the storage.
     await page.evaluate(() => { localStorage.clear(); sessionStorage.clear(); });
     const profile = (await context.cookies()).find((cookie) => cookie.name === "finnri_profile");
     expect(profile?.httpOnly).toBe(true);

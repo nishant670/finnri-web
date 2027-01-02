@@ -73,7 +73,7 @@ test("the page's own profile is used without asking the server", async () => {
     assert.equal(asked, 0);
 });
 
-test("a Home Screen app with a session and no saved profile takes the server's copy and keeps it", async () => {
+test("a browser with a session and no saved profile takes the server's copy and keeps it", async () => {
     const storage = memoryStorage();
     const user = await restoreSignedInUser(storage, async () => ({ user: { id: 7, username: "Nishant", is_guest: true } }));
     assert.deepEqual(user, { id: 7, username: "Nishant", is_guest: true });

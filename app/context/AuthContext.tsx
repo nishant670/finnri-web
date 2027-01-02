@@ -77,8 +77,8 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
             // nobody is signed out by the release.
             await migrateLegacySession(localStorage, postJSON);
             if (cancelled) return;
-            // Usually the page's own copy. On an iPhone's Home Screen app the
-            // first open has the session cookie and no copy; the server's is used.
+            // Usually the page's own copy. A browser that kept its cookies and
+            // lost its storage has the session and no copy; the server's is used.
             const restored = await restoreSignedInUser<User>(localStorage, fetchServerProfile);
             if (cancelled) return;
             setUser(restored);

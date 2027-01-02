@@ -5,6 +5,13 @@
 // Safari can add one, and a phone that already opened Finnri from its icon has
 // no use for the offer, so the card shows in Safari on an iPhone only.
 //
+// An iPhone's Home Screen app shares nothing with Safari: no cookies and no
+// storage, so it opens signed out (tried in the iOS Simulator; only a Mac's
+// "Add to Dock" copies Safari's cookies). Someone with an account signs in
+// there once. A guest cannot: their workspace exists in this Safari alone, and
+// the icon would open an empty Finnri without their group. So a guest is not
+// offered the icon until they have signed in.
+//
 // Kept free of `next/*` and React imports so `npm test` can exercise it.
 
 type KeyValueStorage = Pick<Storage, "getItem" | "setItem" | "removeItem">;
@@ -33,20 +40,23 @@ export interface HomeScreenState {
     userAgent: string;
     /** Already running from a Home Screen icon (`navigator.standalone`, or the standalone display mode). */
     standalone: boolean;
+    /** A guest's workspace cannot follow them to the Home Screen app (see the top of this file). */
+    guest: boolean;
     hasSettled: boolean;
     done: boolean;
     later: boolean;
 }
 
 export function shouldOfferHomeScreen(state: HomeScreenState): boolean {
-    if (state.standalone || !state.hasSettled || state.done || state.later) return false;
+    if (state.standalone || state.guest || !state.hasSettled || state.done || state.later) return false;
     return isIPhoneSafari(state.userAgent);
 }
 
-export function readHomeScreenState(input: { userAgent: string; standalone: boolean; local: KeyValueStorage; session: KeyValueStorage }): HomeScreenState {
+export function readHomeScreenState(input: { userAgent: string; standalone: boolean; guest: boolean; local: KeyValueStorage; session: KeyValueStorage }): HomeScreenState {
     return {
         userAgent: input.userAgent,
         standalone: input.standalone,
+        guest: input.guest,
         hasSettled: input.local.getItem(FIRST_SETTLE_KEY) === "1",
         done: input.local.getItem(HOME_SCREEN_DONE_KEY) === "1",
         later: input.session.getItem(HOME_SCREEN_LATER_KEY) === "1",

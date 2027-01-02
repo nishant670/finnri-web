@@ -472,6 +472,14 @@ html.dark:has(.app-look) body { background: #1A1513; }
   .app-look :is(input:not([type="checkbox"], [type="radio"], [type="range"]), select, textarea):not([data-big]) {
     font-size: 16px;
   }
+  /* iPhone Safari sizes a date box by what is in it, not by the width it is
+     given: one ran off the side of a sheet, and the sheet then slid sideways. */
+  .app-look input:is([type="date"], [type="datetime-local"], [type="time"], [type="month"]) {
+    -webkit-appearance: none;
+    appearance: none;
+    min-width: 0;
+    max-width: 100%;
+  }
 }
 
 /* Room for the iPhone's notch, rounded corners and home bar. The values are

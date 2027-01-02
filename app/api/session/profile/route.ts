@@ -3,7 +3,7 @@ import { NextResponse } from "next/server";
 import { PROFILE_COOKIE, readProfileCookie, SESSION_COOKIE } from "@/app/lib/user-proxy";
 
 // The signed-in person's profile, for a page that has a session cookie and no
-// saved profile of its own: an iPhone's Home Screen app on its first open (see
+// saved profile of its own: a browser that cleared its storage, a Mac's Dock app (see
 // PROFILE_COOKIE in app/lib/user-proxy.ts). It answers from this site's own
 // cookies and never calls the API; without a session cookie it says nobody.
 

@@ -43,9 +43,10 @@ type FetchProfile = () => Promise<{ user?: unknown } | null>;
  * The signed-in profile: the page's own copy, or failing that the copy this
  * site's server keeps beside the session cookie.
  *
- * The second case is an iPhone's Home Screen app on its first open. iOS gave it
- * the site's cookies, so the session is alive, and none of the site's
- * `localStorage`, so the page has no profile to go by. The server's copy is
+ * The second case is a browser that kept its cookies and lost its storage:
+ * Safari after it cleared a site it had not seen for a week, or a Mac's Dock
+ * app on its first open. The session is alive, and the page has no profile to
+ * go by. (An iPhone's Home Screen app is not this case: it gets no cookies.) The server's copy is
  * stored here and the page carries on as signed in. Any failure means "not
  * signed in", which is what the page would have said anyway.
  */

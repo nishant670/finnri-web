@@ -3,13 +3,17 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { X } from "lucide-react";
 import Sheet, { sheetPrimary, sheetQuiet } from "@/app/components/ui/Sheet";
+import { useAuth } from "@/app/context/AuthContext";
 import { BRAND_CHARCOAL, BRAND_CORAL, MARK_PATH, TILE_MARK_TRANSFORM } from "@/app/lib/brand";
 import { readHomeScreenState, rememberHomeScreenDone, rememberHomeScreenLater, SETTLE_SAVED_EVENT, shouldOfferHomeScreen } from "@/app/lib/home-screen";
 import { cn } from "@/app/lib/utils";
 
+// Safari moves its own buttons between iOS versions (Share sat in the bar, then
+// behind •••, then in the menu beside the address), so each step says where
+// else to look. Checked against Safari on iOS 27.2 in the Simulator.
 const STEPS = [
-    { title: "Tap Share", body: "In Safari’s bar, below. It may sit behind the ••• button." },
-    { title: "Choose “Add to Home Screen”", body: "Scroll the list if you don’t see it." },
+    { title: "Tap Share", body: "In Safari’s bar, below. If it isn’t there, open the menu beside the address first." },
+    { title: "Choose “Add to Home Screen”", body: "Tap View More or scroll if you don’t see it." },
     { title: "Tap Add", body: "Leave “Open as Web App” switched on." },
 ];
 
@@ -19,16 +23,19 @@ function isStandalone() {
 
 /**
  * "Put Finnri on your Home Screen", offered in Safari on an iPhone once a
- * settle-up has been saved. The rules are in `app/lib/home-screen.ts`.
+ * settle-up has been saved, to someone who is signed in. The rules, and why a
+ * guest is left out, are in `app/lib/home-screen.ts`.
  * `aboveTabBar` lifts the card clear of the phone's bottom bar when it shows.
  */
 export default function HomeScreenCard({ aboveTabBar }: { aboveTabBar: boolean }) {
+    const { user } = useAuth();
+    const guest = user?.is_guest !== false;
     const [offered, setOffered] = useState(false);
     const [stepsOpen, setStepsOpen] = useState(false);
 
     const check = useCallback(() => {
-        setOffered(shouldOfferHomeScreen(readHomeScreenState({ userAgent: navigator.userAgent, standalone: isStandalone(), local: localStorage, session: sessionStorage })));
-    }, []);
+        setOffered(shouldOfferHomeScreen(readHomeScreenState({ userAgent: navigator.userAgent, standalone: isStandalone(), guest, local: localStorage, session: sessionStorage })));
+    }, [guest]);
 
     useEffect(() => {
         queueMicrotask(check);
@@ -90,7 +97,7 @@ export default function HomeScreenCard({ aboveTabBar }: { aboveTabBar: boolean }
                             </li>
                         ))}
                     </ol>
-                    <p className="px-1 pt-4 text-[13px] leading-5 text-muted">Then open Finnri from its icon. You stay signed in, and it fills the screen.</p>
+                    <p className="px-1 pt-4 text-[13px] leading-5 text-muted">Then open Finnri from its icon. It fills the screen, and asks you to sign in once more the first time.</p>
                 </Sheet>
             )}
         </>

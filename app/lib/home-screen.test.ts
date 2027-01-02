@@ -31,16 +31,25 @@ test("Safari on an iPhone is the only browser that is offered the Home Screen", 
 test("the card waits for the first settle-up", () => {
     const local = memoryStorage();
     const session = memoryStorage();
-    const state = () => readHomeScreenState({ userAgent: IPHONE_SAFARI, standalone: false, local, session });
+    const state = () => readHomeScreenState({ userAgent: IPHONE_SAFARI, standalone: false, guest: false, local, session });
     assert.equal(shouldOfferHomeScreen(state()), false);
     rememberSettleSaved(local);
     assert.equal(shouldOfferHomeScreen(state()), true);
 });
 
+test("a guest is not offered the icon: the Home Screen app could not open their workspace", () => {
+    const local = memoryStorage();
+    rememberSettleSaved(local);
+    const state = (guest: boolean) => readHomeScreenState({ userAgent: IPHONE_SAFARI, standalone: false, guest, local, session: memoryStorage() });
+    assert.equal(shouldOfferHomeScreen(state(true)), false);
+    // Once they have signed in, the settle-up they already saved still counts.
+    assert.equal(shouldOfferHomeScreen(state(false)), true);
+});
+
 test("a phone already opened from its Home Screen icon is not asked", () => {
     const local = memoryStorage();
     rememberSettleSaved(local);
-    assert.equal(shouldOfferHomeScreen(readHomeScreenState({ userAgent: IPHONE_SAFARI, standalone: true, local, session: memoryStorage() })), false);
+    assert.equal(shouldOfferHomeScreen(readHomeScreenState({ userAgent: IPHONE_SAFARI, standalone: true, guest: false, local, session: memoryStorage() })), false);
 });
 
 test("Not now hides the card for this visit; closing it or reading the steps hides it for good", () => {
@@ -48,17 +57,17 @@ test("Not now hides the card for this visit; closing it or reading the steps hid
     const session = memoryStorage();
     rememberSettleSaved(local);
     rememberHomeScreenLater(session);
-    assert.equal(shouldOfferHomeScreen(readHomeScreenState({ userAgent: IPHONE_SAFARI, standalone: false, local, session })), false);
+    assert.equal(shouldOfferHomeScreen(readHomeScreenState({ userAgent: IPHONE_SAFARI, standalone: false, guest: false, local, session })), false);
     // A new visit has a new session store.
-    assert.equal(shouldOfferHomeScreen(readHomeScreenState({ userAgent: IPHONE_SAFARI, standalone: false, local, session: memoryStorage() })), true);
+    assert.equal(shouldOfferHomeScreen(readHomeScreenState({ userAgent: IPHONE_SAFARI, standalone: false, guest: false, local, session: memoryStorage() })), true);
     rememberHomeScreenDone(local);
-    assert.equal(shouldOfferHomeScreen(readHomeScreenState({ userAgent: IPHONE_SAFARI, standalone: false, local, session: memoryStorage() })), false);
+    assert.equal(shouldOfferHomeScreen(readHomeScreenState({ userAgent: IPHONE_SAFARI, standalone: false, guest: false, local, session: memoryStorage() })), false);
 });
 
 test("a settle-up on Android or a desktop never brings the card up", () => {
     const local = memoryStorage();
     rememberSettleSaved(local);
     for (const other of [ANDROID_CHROME, MAC_SAFARI, IPHONE_CHROME]) {
-        assert.equal(shouldOfferHomeScreen(readHomeScreenState({ userAgent: other, standalone: false, local, session: memoryStorage() })), false, other);
+        assert.equal(shouldOfferHomeScreen(readHomeScreenState({ userAgent: other, standalone: false, guest: false, local, session: memoryStorage() })), false, other);
     }
 });

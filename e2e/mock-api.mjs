@@ -60,7 +60,9 @@ const PAYMENT_MODES = new Set(["", "cash", "upi", "bank_transfer", "card", "wall
 
 function freshWorld(options = {}) {
     return {
-        user: { ...guest },
+        // `has_account`: the visitor has signed in before. This server has one
+        // door, the guest one, so it answers there as that person.
+        user: options.has_account === true ? { ...guest, is_guest: false, username: "Rohan", email: "rohan@example.com" } : { ...guest },
         joined: false,
         // The visitor's own saved UPI ID for Nishant, which almost nobody has.
         friendUpiID: typeof options.friend_upi_id === "string" ? options.friend_upi_id : "",

@@ -191,7 +191,7 @@ test("the client address comes from the host's headers, and only an address", ()
 
 const SIGN_IN = { method: "POST", segments: ["auth", "guest"], headers: new Headers({ "Sec-Fetch-Site": "same-origin", "Content-Type": "application/json" }), body: new TextEncoder().encode("{}").buffer as ArrayBuffer };
 
-test("a sign-in keeps the person's profile beside the session, for an iPhone's Home Screen app", async () => {
+test("a sign-in keeps the person's profile beside the session, for a browser that loses its storage", async () => {
     const user = { id: 7, uuid: "u-7", username: "Nishant", email: "nishant@example.com", is_guest: false, has_pin: true, biometrics_enabled: false };
     const result = await forwardUserRequest(request(SIGN_IN), BASE, fakeFetch(200, { token: "fnr_new", user }).impl);
     assert.ok(result.profile && "set" in result.profile);

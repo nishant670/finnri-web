@@ -172,7 +172,7 @@ export default function GuestClaimModal() {
                         <button type="button" onClick={() => { setStep("identifier"); setError(""); }} className={back}><ArrowLeft className="h-4 w-4" /> Change {identifierType}</button>
                         <div><h2 id="guest-claim-title" className="font-display text-2xl font-bold">Enter the code</h2><p className="mt-1 text-[15px] text-muted">Sent to {identifier}.</p></div>
                         {devOTP && process.env.NODE_ENV !== "production" && <div className="flex items-center justify-between rounded-xl bg-warning-surface p-3 text-warning"><span className="text-sm font-semibold">Local code <code className="ml-1 text-base font-bold tracking-[0.2em]">{devOTP}</code></span><button type="button" onClick={() => setOtp(devOTP)} className="rounded-full bg-card px-3 py-1.5 text-sm font-bold">Use it</button></div>}
-                        <input autoFocus required value={otp} onChange={(event) => setOtp(event.target.value.replace(/\D/g, ""))} inputMode="numeric" autoComplete="one-time-code" maxLength={6} aria-label="Verification code" placeholder="000000" className={`${field} h-14 text-center text-2xl font-bold tracking-[0.4em]`} />
+                        <input data-big autoFocus required value={otp} onChange={(event) => setOtp(event.target.value.replace(/\D/g, ""))} inputMode="numeric" autoComplete="one-time-code" maxLength={6} aria-label="Verification code" placeholder="000000" className={`${field} h-14 text-center text-2xl font-bold tracking-[0.4em]`} />
                         <button disabled={loading} className={primary}>{loading ? <Loader2 className="h-5 w-5 animate-spin" /> : "Verify"}</button>
                     </form>
                 )}
@@ -181,7 +181,7 @@ export default function GuestClaimModal() {
                     <form onSubmit={finishClaim} className="space-y-4">
                         <button type="button" onClick={() => { setStep("otp"); setError(""); }} className={back}><ArrowLeft className="h-4 w-4" /> Back</button>
                         <div><h2 id="guest-claim-title" className="font-display text-2xl font-bold">Create a 4-digit PIN</h2><p className="mt-1 text-[15px] text-muted">You’ll use it with {identifier} on other devices.</p></div>
-                        <span className="relative block"><Lock className="absolute left-4 top-1/2 h-5 w-5 -translate-y-1/2 text-muted" /><input autoFocus required type="password" inputMode="numeric" maxLength={4} value={pin} onChange={(event) => setPin(event.target.value.replace(/\D/g, ""))} aria-label="Four digit PIN" placeholder="••••" className={`${field} h-14 pl-12 text-center text-2xl font-bold tracking-[0.4em]`} /></span>
+                        <span className="relative block"><Lock className="absolute left-4 top-1/2 h-5 w-5 -translate-y-1/2 text-muted" /><input data-big autoFocus required type="password" inputMode="numeric" maxLength={4} value={pin} onChange={(event) => setPin(event.target.value.replace(/\D/g, ""))} aria-label="Four digit PIN" placeholder="••••" className={`${field} h-14 pl-12 text-center text-2xl font-bold tracking-[0.4em]`} /></span>
                         <button disabled={loading} className={primary}>{loading ? <Loader2 className="h-5 w-5 animate-spin" /> : "Save this workspace"}</button>
                     </form>
                 )}

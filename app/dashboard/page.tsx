@@ -353,7 +353,7 @@ export default function DashboardHome() {
                                                         <span className="block truncate text-[13px] text-muted">{transaction.category} · {transaction.account?.name || transaction.mode}</span>
                                                     </span>
                                                     <span className="shrink-0 text-right">
-                                                        <span className={cn("block text-[15px] font-bold tabular-nums", isIncome && "text-positive")}>{isIncome ? "+" : "−"}{formatMoney(transaction.amount)}</span>
+                                                        <span className={cn("block text-[15px] font-bold tabular-nums", isIncome && "text-positive")}>{isIncome ? "+" : <span className="sr-only">Spent </span>}{formatMoney(transaction.amount)}</span>
                                                         <span className="block text-[13px] text-muted">{formatDate(transaction.date)}</span>
                                                     </span>
                                                 </button>

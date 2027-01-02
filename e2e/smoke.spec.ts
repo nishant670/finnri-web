@@ -44,7 +44,7 @@ test("a guest can sign in, see the dashboard, reload, and sign out", async ({ pa
     const problems = watchForBreakage(page);
 
     await page.goto("/login");
-    await page.getByRole("button", { name: /Continue as a guest/ }).click();
+    await page.getByRole("button", { name: /Start for free/ }).click();
 
     await page.waitForURL("**/dashboard");
     // ₹12,345 is the figure e2e/mock-api.mjs answers with, and it only answers
@@ -62,9 +62,13 @@ test("a guest can sign in, see the dashboard, reload, and sign out", async ({ pa
     await expect(page).toHaveURL(/\/dashboard/);
     await expect(page.getByText("12,345").first()).toBeVisible();
 
+    // Signing out lives under Profile: the person's row at the foot of the sidebar.
+    await page.getByRole("link", { name: /Profile and settings/ }).click();
     await page.getByRole("button", { name: "Sign out" }).click();
     await page.waitForURL("**/login");
     expect((await context.cookies()).find((cookie) => cookie.name === SESSION_COOKIE)?.value || "").toBe("");
+    // The profile kept beside the session goes with it.
+    expect((await context.cookies()).find((cookie) => cookie.name === "finnri_profile")?.value || "").toBe("");
 
     expect(problems).toEqual([]);
 });
@@ -72,5 +76,5 @@ test("a guest can sign in, see the dashboard, reload, and sign out", async ({ pa
 test("the dashboard sends a visitor with no session to sign in", async ({ page }) => {
     await page.goto("/dashboard");
     await page.waitForURL("**/login**");
-    await expect(page.getByRole("button", { name: /Continue as a guest/ })).toBeVisible();
+    await expect(page.getByRole("button", { name: /Start for free/ })).toBeVisible();
 });

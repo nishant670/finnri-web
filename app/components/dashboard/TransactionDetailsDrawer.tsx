@@ -130,7 +130,7 @@ export default function TransactionDetailsDrawer({ isOpen, onClose, onChanged, t
                                     {transactionMerchantLine(transaction) ? <p className="truncate text-sm text-muted">{transactionMerchantLine(transaction)}</p> : null}
                                 </div>
                             </div>
-                            <p className={cn("font-display text-[40px] font-bold leading-none tabular-nums", transaction.type === "income" && "text-positive")}>{transaction.type === "income" ? "+" : "−"}{formatMoney(transaction.amount)}</p>
+                            <p className={cn("font-display text-[40px] font-bold leading-none tabular-nums", transaction.type === "income" && "text-positive")}>{transaction.type === "income" ? "+" : <span className="sr-only">Spent </span>}{formatMoney(transaction.amount)}</p>
 
                             {reviewStatus === "needs_review" && <p className="flex items-center gap-2 rounded-xl bg-warning-surface px-3 py-2.5 text-sm font-semibold text-warning"><TriangleAlert className="h-4 w-4 shrink-0" /> Needs a category or account. Edit it to fix.</p>}
 

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { clientIPFromHeaders, forwardUserRequest, isForwardablePath, sessionCookieOptions, verifyLegacyToken, type ProxyRequest } from "./user-proxy";
+import { clientIPFromHeaders, forwardUserRequest, isForwardablePath, profileCookieValue, readProfileCookie, sessionCookieOptions, verifyLegacyToken, type ProxyRequest } from "./user-proxy";
 
 const BASE = "https://api.example.test";
 const SELF = "https://finnri.example.test";
@@ -187,4 +187,78 @@ test("the client address comes from the host's headers, and only an address", ()
     assert.equal(clientIPFromHeaders(new Headers({ "x-forwarded-for": "2401:4900::1, 10.0.0.1" })), "2401:4900::1");
     assert.equal(clientIPFromHeaders(new Headers({ "x-real-ip": "not an address" })), undefined);
     assert.equal(clientIPFromHeaders(new Headers()), undefined);
+});
+
+const SIGN_IN = { method: "POST", segments: ["auth", "guest"], headers: new Headers({ "Sec-Fetch-Site": "same-origin", "Content-Type": "application/json" }), body: new TextEncoder().encode("{}").buffer as ArrayBuffer };
+
+test("a sign-in keeps the person's profile beside the session, for a browser that loses its storage", async () => {
+    const user = { id: 7, uuid: "u-7", username: "Nishant", email: "nishant@example.com", is_guest: false, has_pin: true, biometrics_enabled: false };
+    const result = await forwardUserRequest(request(SIGN_IN), BASE, fakeFetch(200, { token: "fnr_new", user }).impl);
+    assert.ok(result.profile && "set" in result.profile);
+    assert.deepEqual(readProfileCookie(result.profile.set), user);
+    // What the cookie holds is the profile and nothing that opens a session.
+    assert.equal(JSON.stringify(readProfileCookie(result.profile.set)).includes("fnr_new"), false);
+});
+
+test("the profile cookie keeps a name written in another script, and ₹", async () => {
+    const value = profileCookieValue({ id: 1, uuid: "u-1", username: "निशांत ₹", is_guest: true });
+    assert.ok(value && /^[A-Za-z0-9_-]+$/.test(value));
+    assert.equal(readProfileCookie(value)?.username, "निशांत ₹");
+});
+
+test("a sign-in answer with no usable profile drops the last person's", async () => {
+    const result = await forwardUserRequest(request(SIGN_IN), BASE, fakeFetch(200, { token: "fnr_new", user: { id: 1 } }).impl);
+    assert.deepEqual(result.session, { set: "fnr_new" });
+    assert.deepEqual(result.profile, { clear: true });
+});
+
+test("the profile goes when the session does: signing out, or the API's 401", async () => {
+    const signedOut = await forwardUserRequest(request({ method: "POST", segments: ["auth", "logout"], headers: new Headers({ "Sec-Fetch-Site": "same-origin" }), sessionToken: "fnr_session" }), BASE, fakeFetch(500, {}).impl);
+    assert.deepEqual(signedOut.profile, { clear: true });
+    const expired = await forwardUserRequest(request({ sessionToken: "fnr_dead" }), BASE, fakeFetch(401, { error: "unauthorized" }).impl);
+    assert.deepEqual(expired.profile, { clear: true });
+    const fine = await forwardUserRequest(request({ sessionToken: "fnr_session" }), BASE, fakeFetch(200, {}).impl);
+    assert.equal(fine.profile, undefined);
+});
+
+test("the kept profile follows a new name, and a guest who joins a group under one", async () => {
+    const write = (method: string, segments: string[]) => request({ method, segments, headers: new Headers({ "Sec-Fetch-Site": "same-origin", "Content-Type": "application/json" }), body: new TextEncoder().encode("{}").buffer as ArrayBuffer, sessionToken: "fnr_session" });
+    const user = { id: 7, uuid: "u-7", username: "Rohan", is_guest: true };
+
+    const joined = await forwardUserRequest(write("POST", ["split", "invites", "Ab3_dE-f9GhIjK0lMnOpQr", "accept"]), BASE, fakeFetch(200, { group: { id: 42 }, user }).impl);
+    assert.ok(joined.profile && "set" in joined.profile);
+    assert.equal(readProfileCookie(joined.profile.set)?.username, "Rohan");
+    // The page still gets the whole answer, and the session is left alone.
+    assert.deepEqual(JSON.parse(new TextDecoder().decode(joined.body as ArrayBuffer)), { group: { id: 42 }, user });
+    assert.equal(joined.session, null);
+
+    const renamed = await forwardUserRequest(write("PUT", ["user"]), BASE, fakeFetch(200, { user: { ...user, username: "Rohan M" } }).impl);
+    assert.ok(renamed.profile && "set" in renamed.profile);
+    assert.equal(readProfileCookie(renamed.profile.set)?.username, "Rohan M");
+});
+
+test("a `user` in any other answer never becomes the kept profile", async () => {
+    const someoneElse = { user: { id: 99, uuid: "u-99", username: "Somebody else" } };
+    const write = (method: string, segments: string[], signedIn = true) => request({ method, segments, headers: new Headers({ "Sec-Fetch-Site": "same-origin" }), sessionToken: signedIn ? "fnr_session" : undefined });
+    for (const [method, segments] of [["GET", ["user"]], ["POST", ["split", "friends"]], ["POST", ["split", "invites", "tok", "preview"]], ["PUT", ["user", "pin"]], ["GET", ["split", "invites", "tok", "accept"]]] as Array<[string, string[]]>) {
+        const result = await forwardUserRequest(write(method, segments), BASE, fakeFetch(200, someoneElse).impl);
+        assert.equal(result.profile, undefined, `${method} ${segments.join("/")}`);
+    }
+    // A refused join, a join with no name given, and a write with no session change nothing either.
+    assert.equal((await forwardUserRequest(write("POST", ["split", "invites", "tok", "accept"]), BASE, fakeFetch(410, someoneElse).impl)).profile, undefined);
+    assert.equal((await forwardUserRequest(write("POST", ["split", "invites", "tok", "accept"]), BASE, fakeFetch(200, { group: { id: 42 } }).impl)).profile, undefined);
+    assert.equal((await forwardUserRequest(write("PUT", ["user"], false), BASE, fakeFetch(200, someoneElse).impl)).profile, undefined);
+    assert.equal((await forwardUserRequest(write("PUT", ["user"]), BASE, fakeFetch(200, "not json").impl)).profile, undefined);
+});
+
+test("only the known profile fields are kept, and a hand-made cookie is ignored", () => {
+    const value = profileCookieValue({ id: 3, uuid: "u-3", username: "Nishant", token: "fnr_leak", nested: { a: 1 } });
+    assert.deepEqual(readProfileCookie(value ?? undefined), { id: 3, uuid: "u-3", username: "Nishant" });
+    assert.equal(profileCookieValue(null), null);
+    assert.equal(profileCookieValue({ uuid: "no-id" }), null);
+    assert.equal(profileCookieValue({ id: 1, uuid: "u", username: "x".repeat(5000) }), null);
+    assert.equal(readProfileCookie(undefined), null);
+    assert.equal(readProfileCookie("not base64 json!"), null);
+    assert.equal(readProfileCookie("bm90LWpzb24"), null);
+    assert.equal(readProfileCookie(Buffer.from(JSON.stringify({ username: "no id" })).toString("base64url")), null);
 });

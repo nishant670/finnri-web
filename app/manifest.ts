@@ -5,9 +5,12 @@ export default function manifest(): MetadataRoute.Manifest {
         name: "Finnri — Track money. Save money.",
         short_name: "Finnri",
         description: "Track your money in and out, find where it leaks, and save more. Made for India.",
-        start_url: "/",
+        // The icon on a phone's Home Screen opens the app, not the public front
+        // page: Home when signed in, and Home sends a signed-out visitor to Sign in.
+        start_url: "/dashboard",
         display: "standalone",
-        background_color: "#FDF5F7",
+        // The app's ground colour, shown while it loads from the icon.
+        background_color: "#F6EDE8",
         theme_color: "#FF8865",
         icons: [
             { src: "/icon-192.png", sizes: "192x192", type: "image/png" },

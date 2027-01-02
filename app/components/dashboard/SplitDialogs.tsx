@@ -2,21 +2,25 @@
 
 import React, { FormEvent, ReactNode, useId, useState } from "react";
 import Link from "next/link";
-import { Loader2, Pencil, Plus, X } from "lucide-react";
+import { Calendar, Check, Loader2, Pencil, Smartphone, X } from "lucide-react";
 import {
     apiErrorMessage,
     SettlementDirection,
+    SettlementPaymentMode,
     SplitAPI,
     SplitBill,
     SplitFriend,
     SplitSettlementInput,
 } from "@/app/lib/api";
 import { formatDate, formatMoney, toLocalISO } from "@/app/lib/format";
+import { rememberSettleSaved, SETTLE_SAVED_EVENT } from "@/app/lib/home-screen";
+import { buildUpiURL } from "@/app/lib/settle";
 import { billNet } from "@/app/lib/split-ledger";
+import { cn } from "@/app/lib/utils";
 import Dialog from "@/app/components/ui/Dialog";
+import Sheet, { sheetPrimary, sheetQuiet } from "@/app/components/ui/Sheet";
 import { useToast } from "@/app/components/ui/Toast";
 
-const fieldClass = "h-12 w-full rounded-xl border border-border bg-background px-4 text-[15px] outline-none transition focus:border-accent/60 focus:ring-4 focus:ring-accent/10";
 const labelClass = "text-sm font-semibold text-muted";
 
 function DialogShell({ title, description, onClose, children }: { title: string; description: string; onClose: () => void; children: ReactNode }) {
@@ -30,67 +34,180 @@ function DialogShell({ title, description, onClose, children }: { title: string;
     </Dialog>;
 }
 
-/**
- * A note is offered, not laid out: an empty box labelled "optional" still reads
- * as one more thing to fill in. A note that already has text shows as a field.
- */
-function OptionalNote({ value, onChange }: { value: string; onChange: (value: string) => void }) {
-    const [open, setOpen] = useState(false);
-    if (!open && !value) {
-        return <button type="button" onClick={() => setOpen(true)} className="inline-flex min-h-9 w-fit items-center gap-1.5 rounded-full border border-dashed border-border px-3.5 text-[13px] font-semibold hover:border-accent hover:bg-selected"><Plus className="h-3.5 w-3.5 text-accent" aria-hidden /> Add a note</button>;
-    }
-    return <label className="disclosure-enter block"><span className={labelClass}>Note</span><textarea autoFocus={open && !value} value={value} onChange={(event) => onChange(event.target.value)} rows={3} className={`${fieldClass} mt-1 h-auto py-3`} /></label>;
+const MODES: ReadonlyArray<{ value: SettlementPaymentMode; label: string }> = [
+    { value: "upi", label: "UPI" },
+    { value: "cash", label: "Cash" },
+    { value: "bank_transfer", label: "Bank transfer" },
+    { value: "other", label: "Other" },
+];
+
+/** The group a settle-up was opened from, and where the reader stands with each person in it. */
+export interface SettleGroup {
+    id: number;
+    name: string;
+    /** `amount` is positive when they owe the reader. */
+    people: Array<{ friend: SplitFriend; amount: number }>;
 }
 
-function DialogActions({ saving, label, onClose }: { saving: boolean; label: string; onClose: () => void }) {
-    return <div className="sticky bottom-0 flex flex-col-reverse gap-2 border-t border-border bg-card px-6 py-4 sm:flex-row sm:justify-end">
-        <button type="button" onClick={onClose} className="h-11 rounded-full border border-border px-5 text-sm font-bold hover:bg-track">Cancel</button>
-        <button disabled={saving} className="inline-flex h-11 items-center justify-center gap-2 rounded-full bg-accent px-6 text-sm font-bold text-on-accent disabled:opacity-60">{saving && <Loader2 className="h-4 w-4 animate-spin" />}{label}</button>
-    </div>;
+/** Digits and one decimal point, two places at most: what an amount can be while it is typed. */
+function cleanAmount(text: string) {
+    const [whole = "", ...rest] = text.replace(/[^\d.]/g, "").split(".");
+    const paise = rest.join("").slice(0, 2);
+    return rest.length ? `${whole}.${paise}` : whole;
 }
 
-const DIRECTIONS = [{ value: "friend_paid_user", label: "They paid me" }, { value: "user_paid_friend", label: "I paid them" }] as const;
+const amountText = (amount: number) => (amount > 0 ? String(Math.round(amount * 100) / 100) : "");
+
+const chip = (on: boolean) => cn("inline-flex min-h-11 items-center gap-1.5 whitespace-nowrap rounded-full border px-4 text-sm transition", on ? "border-transparent bg-selected font-extrabold" : "border-edge bg-card font-bold shadow-lift");
+const row = "flex min-h-14 items-center gap-3 rounded-[20px] border border-edge bg-card px-3 shadow-lift";
+const rowIcon = "grid h-9 w-9 shrink-0 place-items-center rounded-full bg-track";
 
 /**
- * Recording money that changed hands. Opened from someone's ledger it starts
- * on the amount that would square things, which is the usual case.
+ * Settle up: recording money that changed hands. Finnri never moves money, so
+ * this only writes down what happened; the other person is asked to confirm.
+ *
+ * Opened from a group it names the group on the payment and offers the people
+ * in it, each with what is between you. Opened from someone's page it starts
+ * on the amount that would square things.
+ *
+ * "Pay by UPI" is a link into the payer's own UPI app. It shows only when the
+ * reader has saved a UPI ID for that friend: a group does not carry its
+ * members' UPI IDs, and the API keeps a person's own UPI ID to their
+ * pay-me link.
  */
-export function SettlementDialog({ friends, suggestedFriend, suggestedBalance, onClose, onSaved }: { friends: SplitFriend[]; suggestedFriend?: SplitFriend; /** Their net balance: positive when they owe you. */ suggestedBalance?: number; onClose: () => void; onSaved: () => void }) {
+export function SettlementDialog({ friends, suggestedFriend, suggestedBalance, group, onClose, onSaved }: {
+    friends: SplitFriend[];
+    suggestedFriend?: SplitFriend;
+    /** Their net balance: positive when they owe you. */
+    suggestedBalance?: number;
+    group?: SettleGroup;
+    onClose: () => void;
+    onSaved: () => void;
+}) {
     const { toast } = useToast();
-    const [form, setForm] = useState<SplitSettlementInput>({
-        friend_id: suggestedFriend?.id || 0,
-        amount: suggestedBalance ? Math.abs(suggestedBalance) : 0,
-        direction: suggestedBalance !== undefined && suggestedBalance < 0 ? "user_paid_friend" : "friend_paid_user",
-        date: toLocalISO(),
-        notes: "",
-    });
+    const [friendID, setFriendID] = useState(suggestedFriend?.id || 0);
+    const [direction, setDirection] = useState<SettlementDirection>(suggestedBalance !== undefined && suggestedBalance < 0 ? "user_paid_friend" : "friend_paid_user");
+    const [amount, setAmount] = useState(amountText(Math.abs(suggestedBalance ?? 0)));
+    const [mode, setMode] = useState<SettlementPaymentMode>("upi");
+    const [date, setDate] = useState(toLocalISO());
+    const [notes, setNotes] = useState("");
     const [saving, setSaving] = useState(false);
     const [error, setError] = useState("");
-    const submit = async (event: FormEvent) => {
-        event.preventDefault(); setSaving(true); setError("");
-        try { await SplitAPI.createSettlement(form); const friend = friends.find((item) => item.id === form.friend_id); toast({ title: `${formatMoney(form.amount)} payment recorded${friend ? ` with ${friend.name}` : ""}` }); onSaved(); }
-        catch (requestError) { setError(apiErrorMessage(requestError, "We couldn’t record this payment.")); }
-        finally { setSaving(false); }
+
+    const people = group?.people ?? [];
+    const friend = friends.find((item) => item.id === friendID) ?? people.find((person) => person.friend.id === friendID)?.friend;
+    const firstName = friend?.name.trim().split(/\s+/)[0] || "";
+    const paying = direction === "user_paid_friend";
+    const value = Number(amount || 0);
+    const upiID = paying && value > 0 ? friend?.upi_id?.trim() : "";
+    const upiURL = upiID && friend ? buildUpiURL({ upiId: upiID, ownerName: friend.name, amount: value }) : "";
+
+    const pickPerson = (person: SettleGroup["people"][number]) => {
+        setFriendID(person.friend.id);
+        setError("");
+        // Start on what would square the two of you, whichever way it points.
+        if (Math.round(person.amount * 100) !== 0) {
+            setDirection(person.amount < 0 ? "user_paid_friend" : "friend_paid_user");
+            setAmount(amountText(Math.abs(person.amount)));
+        }
     };
-    return <DialogShell title="Record a payment" description="Only when money has actually changed hands. Finnri doesn’t move money." onClose={onClose}>
-        <form onSubmit={submit}>
-            <div className="space-y-4 px-6 py-5">
+
+    const submit = async (event: FormEvent) => {
+        event.preventDefault();
+        if (saving) return;
+        if (!friendID) { setError("Choose who it was with."); return; }
+        if (!(value > 0)) { setError("Enter the amount."); return; }
+        setSaving(true); setError("");
+        const input: SplitSettlementInput = { friend_id: friendID, amount: value, direction, date, notes: notes.trim(), payment_mode: mode, ...(group ? { group_id: group.id } : {}) };
+        try {
+            await SplitAPI.createSettlement(input);
+            toast({ title: `${formatMoney(value)} payment recorded${friend ? ` with ${friend.name}` : ""}` });
+            // The first settle-up is when an iPhone is offered its Home Screen icon.
+            rememberSettleSaved(localStorage);
+            window.dispatchEvent(new Event(SETTLE_SAVED_EVENT));
+            onSaved();
+        } catch (requestError) {
+            setError(apiErrorMessage(requestError, "We couldn’t record this payment."));
+        } finally { setSaving(false); }
+    };
+
+    const title = paying ? `You paid ${firstName || "a friend"}` : `${firstName || "A friend"} paid you`;
+
+    return (
+        <Sheet
+            onClose={onClose}
+            onSubmit={submit}
+            title={title}
+            hero={
+                <label className="mt-3 block">
+                    <span className="text-[13px] font-bold text-muted">Amount</span>
+                    <span className="flex items-baseline gap-0.5 text-[40px] font-extrabold leading-[1.15] tracking-[-0.02em]">
+                        <span aria-hidden>₹</span>
+                        <input data-big inputMode="decimal" autoComplete="off" value={amount} onChange={(event) => { setAmount(cleanAmount(event.target.value)); setError(""); }} placeholder="0" className="w-full min-w-0 bg-transparent tabular-nums outline-none placeholder:text-muted/50" />
+                    </span>
+                </label>
+            }
+            footer={
+                <div className="flex gap-2">
+                    <button disabled={saving} className={upiURL ? cn(sheetQuiet, "lg:flex-1 lg:bg-accent lg:text-on-accent lg:shadow-button") : sheetPrimary}>{saving && <Loader2 className="h-4 w-4 animate-spin" aria-hidden />}Save</button>
+                    {/* A UPI link opens a phone's UPI app; a desktop has none to open. */}
+                    {upiURL && <a href={upiURL} className={cn(sheetPrimary, "lg:hidden")}><Smartphone className="h-[18px] w-[18px]" aria-hidden />Pay {formatMoney(value)} by UPI</a>}
+                </div>
+            }
+        >
+            <div className="space-y-3">
                 <div role="radiogroup" aria-label="Who paid" className="grid grid-cols-2 gap-1 rounded-full bg-track p-1">
-                    {DIRECTIONS.map((option) => (
-                        <button key={option.value} type="button" role="radio" aria-checked={form.direction === option.value} onClick={() => setForm({ ...form, direction: option.value as SettlementDirection })} className={`h-10 rounded-full text-sm transition ${form.direction === option.value ? "bg-card font-bold shadow-sm dark:bg-border" : "font-medium text-muted hover:text-foreground"}`}>{option.label}</button>
+                    {([["friend_paid_user", "Friend paid"], ["user_paid_friend", "You paid"]] as const).map(([option, label]) => (
+                        <button key={option} type="button" role="radio" aria-checked={direction === option} onClick={() => setDirection(option)} className={cn("min-h-11 rounded-full border text-sm transition", direction === option ? "border-edge bg-card font-extrabold shadow-lift" : "border-transparent font-semibold text-muted")}>{label}</button>
                     ))}
                 </div>
-                <label className="block"><span className={labelClass}>{form.direction === "friend_paid_user" ? "Who paid you" : "Who you paid"}</span><select required value={form.friend_id || ""} onChange={(event) => setForm({ ...form, friend_id: Number(event.target.value) })} className={`${fieldClass} mt-1`}><option value="">Choose a friend</option>{friends.map((friend) => <option key={friend.id} value={friend.id}>{friend.name}</option>)}</select></label>
-                <div className="grid gap-4 sm:grid-cols-[1.4fr_1fr]">
-                    <label className="block"><span className={labelClass}>Amount</span><span className="relative mt-1 block"><span className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-lg font-bold text-muted">₹</span><input required min="0.01" step="0.01" type="number" inputMode="decimal" value={form.amount || ""} onChange={(event) => setForm({ ...form, amount: Number(event.target.value) })} className={`${fieldClass} h-14 pl-9 text-2xl font-bold tabular-nums`} /></span></label>
-                    <label className="block"><span className={labelClass}>Date</span><input required type="date" max={toLocalISO()} value={form.date} onChange={(event) => setForm({ ...form, date: event.target.value })} className={`${fieldClass} mt-1 h-14`} /></label>
-                </div>
-                <OptionalNote value={form.notes || ""} onChange={(notes) => setForm({ ...form, notes })} />
-                {error && <p role="alert" className="rounded-xl bg-negative/10 p-3 text-sm font-semibold text-negative">{error}</p>}
+
+                {people.length > 0 ? (
+                    <fieldset>
+                        <legend className="px-1 pb-2 pt-1 text-[13px] font-bold text-muted">Who</legend>
+                        <div role="radiogroup" aria-label="Who" className="flex flex-wrap gap-2">
+                            {people.map((person) => (
+                                <button key={person.friend.id} type="button" role="radio" aria-checked={friendID === person.friend.id} onClick={() => pickPerson(person)} className={chip(friendID === person.friend.id)}>
+                                    {friendID === person.friend.id && <Check className="h-4 w-4 text-eyebrow" strokeWidth={2.6} aria-hidden />}
+                                    {person.friend.name}{Math.round(person.amount * 100) !== 0 && <span className="font-semibold text-muted"> · {formatMoney(Math.abs(person.amount))}</span>}
+                                </button>
+                            ))}
+                        </div>
+                    </fieldset>
+                ) : (
+                    <label className="block">
+                        <span className="block px-1 pb-2 pt-1 text-[13px] font-bold text-muted">{paying ? "Who you paid" : "Who paid you"}</span>
+                        <select value={friendID || ""} onChange={(event) => { setFriendID(Number(event.target.value)); setError(""); }} className="h-14 w-full rounded-[20px] border border-edge bg-card px-4 text-base font-semibold shadow-lift outline-none focus:ring-4 focus:ring-accent/10"><option value="">Choose a friend</option>{friends.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select>
+                    </label>
+                )}
+
+                <fieldset>
+                    <legend className="px-1 pb-2 pt-1 text-[13px] font-bold text-muted">How was it paid?</legend>
+                    <div role="radiogroup" aria-label="How was it paid?" className="flex flex-wrap gap-2">
+                        {MODES.map((option) => (
+                            <button key={option.value} type="button" role="radio" aria-checked={mode === option.value} onClick={() => setMode(option.value)} className={chip(mode === option.value)}>
+                                {mode === option.value && <Check className="h-4 w-4 text-eyebrow" strokeWidth={2.6} aria-hidden />}{option.label}
+                            </button>
+                        ))}
+                    </div>
+                </fieldset>
+
+                <label className={row}>
+                    <span className={rowIcon}><Calendar className="h-[18px] w-[18px]" aria-hidden /></span>
+                    <span className="flex-1 text-[15px] font-bold">Date</span>
+                    <input required type="date" max={toLocalISO()} value={date} onChange={(event) => setDate(event.target.value)} className="min-h-11 bg-transparent text-right font-bold outline-none" />
+                </label>
+
+                <label className={row}>
+                    <span className={rowIcon}><Pencil className="h-[18px] w-[18px]" aria-hidden /></span>
+                    <input value={notes} onChange={(event) => setNotes(event.target.value)} maxLength={280} placeholder="Notes (optional)" aria-label="Notes" className="min-h-11 w-full min-w-0 bg-transparent font-semibold outline-none placeholder:font-normal placeholder:text-muted" />
+                </label>
+
+                {error && <p role="alert" className="rounded-2xl bg-negative/10 p-3 text-sm font-semibold text-negative">{error}</p>}
+                <p className="px-1 text-[13px] leading-5 text-muted">{upiURL ? <><span className="lg:hidden">Pay opens your UPI app. Come back and tap Save once it has gone through. Finnri doesn’t move money.</span><span className="max-lg:hidden">Only when money has actually changed hands. Finnri doesn’t move money.</span></> : "Only when money has actually changed hands. Finnri doesn’t move money."}{group ? ` Recorded in ${group.name}.` : ""}</p>
             </div>
-            <DialogActions saving={saving} label="Record payment" onClose={onClose} />
-        </form>
-    </DialogShell>;
+        </Sheet>
+    );
 }
 
 /** One line of a bill: who, what they paid, what their share was. */

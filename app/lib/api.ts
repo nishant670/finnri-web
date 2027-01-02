@@ -140,6 +140,12 @@ export interface SplitFriend {
     name: string;
     email: string;
     phone: string;
+    /**
+     * A UPI ID the reader saved for this friend themselves (the Android app's
+     * friend form). The API sends it to the row's owner and nobody else; it is
+     * never the friend's own account setting. Mostly absent.
+     */
+    upi_id?: string;
     archived: boolean;
     created_at: string;
     updated_at: string;
@@ -282,9 +288,10 @@ export interface SplitActivityItem {
     participant_count?: number;
     participants?: SplitParticipant[];
     notes?: string;
-    /** On settlements: its standing, and the group it settled. */
+    /** On settlements: its standing, the group it settled, and how it was paid. */
     status?: SplitSettlementStatus;
     group_name?: string;
+    payment_mode?: string;
     /** Set when somebody else recorded it. */
     actor_name?: string;
     created_at: string;
@@ -310,7 +317,18 @@ export interface SplitBillInput {
     notes: string;
     participants: SplitParticipantInput[];
 }
-export interface SplitSettlementInput { friend_id: number; amount: number; direction: SettlementDirection; date: string; notes: string; }
+export type SettlementPaymentMode = "upi" | "cash" | "bank_transfer" | "other";
+export interface SplitSettlementInput {
+    friend_id: number;
+    amount: number;
+    direction: SettlementDirection;
+    date: string;
+    notes: string;
+    /** The group it settles, when recorded from inside one. */
+    group_id?: number;
+    /** How the money moved. */
+    payment_mode?: SettlementPaymentMode;
+}
 export interface EntrySplitParticipantInput {
     friend_id?: number;
     friend?: SplitFriendInput;

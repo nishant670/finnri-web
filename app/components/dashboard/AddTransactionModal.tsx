@@ -81,6 +81,12 @@ interface AddTransactionModalProps {
      */
     splitGroupID?: number | null;
     onSaved?: (transaction: Transaction) => void | Promise<void>;
+    /**
+     * "sheet" shows the same form as the app's shared pop-up: up from the
+     * bottom of a phone, a panel down the right of a desktop. A group's
+     * "Add expense" opens it that way, over the group.
+     */
+    presentation?: "dialog" | "sheet";
 }
 
 function entrySplitFromBill(bill: SplitBill | null | undefined): EntrySplitInput | null {
@@ -96,8 +102,10 @@ function entrySplitFromBill(bill: SplitBill | null | undefined): EntrySplitInput
     };
 }
 
-export default function AddTransactionModal({ isOpen, onClose, transaction = null, linkedSplitBill = null, splitDataAvailable = true, splitGroupID = null, onSaved }: AddTransactionModalProps) {
+export default function AddTransactionModal({ isOpen, onClose, transaction = null, linkedSplitBill = null, splitDataAvailable = true, splitGroupID = null, onSaved, presentation = "dialog" }: AddTransactionModalProps) {
     const { toast } = useToast();
+    // A new expense opened from inside a group, as the app's pop-up.
+    const groupExpense = presentation === "sheet" && Boolean(splitGroupID) && !transaction;
     const isEditing = Boolean(transaction);
     const [mode, setMode] = useState<"quick" | "manual">("quick");
     const [extracting, setExtracting] = useState(false);
@@ -472,7 +480,9 @@ export default function AddTransactionModal({ isOpen, onClose, transaction = nul
             }
             await onSaved?.(response.data);
             setSuccess(true);
-            toast({ title: transaction ? `${savedTitle} updated` : `${savedTitle} ${formatMoney(numericAmount)} saved` });
+            // From a group, say the one thing that matters there: how many ways it was split.
+            const ways = type === "expense" && entrySplit?.participants.length ? entrySplit.participants.length + 1 : 0;
+            toast({ title: transaction ? `${savedTitle} updated` : groupExpense && ways > 1 ? `Saved · split ${ways} ways` : `${savedTitle} ${formatMoney(numericAmount)} saved` });
             setTimeout(() => {
                 onClose();
                 resetForm();
@@ -496,22 +506,40 @@ export default function AddTransactionModal({ isOpen, onClose, transaction = nul
         }
     };
 
+    const sheet = presentation === "sheet";
+    const heading = isEditing ? "Edit transaction" : groupExpense ? "New split expense" : "Add a transaction";
+    const saveLabel = isEditing ? "Save changes" : groupExpense ? "Save expense" : "Save transaction";
+
     const label = "flex items-center text-sm font-semibold text-muted";
     const input = "h-12 w-full rounded-xl border border-border bg-background px-4 text-[15px] outline-none transition focus:border-accent/60 focus:ring-4 focus:ring-accent/10 disabled:opacity-60";
     const iconInput = cn(input, "pl-10");
     const fieldIcon = "pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted";
 
     return (
-        <Dialog open={isOpen} onClose={onClose} labelledBy="transaction-dialog-title" panelClassName="sm:max-w-2xl">
-            <div className="flex min-h-full flex-col">
-                <div className="sticky top-0 z-10 flex items-start justify-between gap-4 border-b border-border bg-card px-5 py-4 sm:px-7">
-                    <div>
-                        <h3 id="transaction-dialog-title" className="text-xl font-bold">{isEditing ? "Edit transaction" : "Add a transaction"}</h3>
-                        <p className="mt-0.5 text-sm text-muted">{isEditing ? "Changes show everywhere this transaction appears." : "Only the amount and account are needed."}</p>
+        <Dialog open={isOpen} onClose={onClose} labelledBy="transaction-dialog-title" placement={sheet ? "sheet" : "dialog"} panelClassName={sheet ? undefined : "sm:max-w-2xl"}>
+            <div className={sheet ? "flex min-h-0 flex-1 flex-col" : "flex min-h-full flex-col"}>
+                {sheet ? (
+                    <div className="shrink-0 rounded-b-[28px] bg-block px-5 pb-4 pt-2.5 lg:pt-5">
+                        <div className="mx-auto mb-3 h-1 w-9 rounded-full bg-art lg:hidden" aria-hidden />
+                        <div className="flex items-start justify-between gap-3">
+                            <div className="min-w-0 pt-1.5">
+                                <h3 id="transaction-dialog-title" className="text-lg font-extrabold leading-6">{heading}</h3>
+                                <p className="mt-1 text-[13px] leading-5 text-muted">{groupExpense ? "Split equally with the group. Change the shares below if you need to." : isEditing ? "Changes show everywhere this transaction appears." : "Only the amount and account are needed."}</p>
+                            </div>
+                            <button type="button" onClick={onClose} aria-label="Close" className="-mr-1 grid h-11 w-11 shrink-0 place-items-center rounded-full"><span className="grid h-10 w-10 place-items-center rounded-full border border-edge bg-card shadow-lift"><X className="h-[18px] w-[18px]" strokeWidth={2.2} /></span></button>
+                        </div>
                     </div>
-                    <button type="button" onClick={onClose} aria-label="Close" className="grid h-10 w-10 shrink-0 place-items-center rounded-full text-muted hover:bg-track hover:text-foreground"><X className="h-5 w-5" /></button>
-                </div>
+                ) : (
+                    <div className="sticky top-0 z-10 flex items-start justify-between gap-4 border-b border-border bg-card px-5 py-4 sm:px-7">
+                        <div>
+                            <h3 id="transaction-dialog-title" className="text-xl font-bold">{heading}</h3>
+                            <p className="mt-0.5 text-sm text-muted">{isEditing ? "Changes show everywhere this transaction appears." : "Only the amount and account are needed."}</p>
+                        </div>
+                        <button type="button" onClick={onClose} aria-label="Close" className="grid h-10 w-10 shrink-0 place-items-center rounded-full text-muted hover:bg-track hover:text-foreground"><X className="h-5 w-5" /></button>
+                    </div>
+                )}
 
+                <div className={sheet ? "@container min-h-0 flex-1 overflow-y-auto overscroll-contain" : "@container flex flex-1 flex-col"}>
                 {!isEditing && (
                     <div className="px-5 pt-5 sm:px-7">
                         <div role="tablist" aria-label="How to add it" className="grid grid-cols-2 gap-1 rounded-full bg-track p-1">
@@ -562,7 +590,7 @@ export default function AddTransactionModal({ isOpen, onClose, transaction = nul
 
                             {/* The number comes first and widest. It is the one thing every
                                 entry needs, and the type beside it is a single tap. */}
-                            <div className="grid gap-4 sm:grid-cols-[1fr_auto] sm:items-end">
+                            <div className="grid gap-4 @xl:grid-cols-[1fr_auto] @xl:items-end">
                                 <div>
                                     <label htmlFor="entry-amount" className={label}>Amount<FieldStatus field="amount" /></label>
                                     <div className="relative mt-1">
@@ -575,6 +603,7 @@ export default function AddTransactionModal({ isOpen, onClose, transaction = nul
                                             value={amount}
                                             autoFocus={!isEditing}
                                             onChange={(e) => { setAmount(e.target.value); markFieldChanged("amount"); }}
+                                            data-big
                                             className={fieldClass("amount", cn(input, "font-display h-16 pl-10 text-[32px] font-bold tabular-nums [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"))}
                                         />
                                     </div>
@@ -588,7 +617,7 @@ export default function AddTransactionModal({ isOpen, onClose, transaction = nul
                                 </div>
                             </div>
 
-                            <div className="grid gap-4 sm:grid-cols-2">
+                            <div className="grid gap-4 @xl:grid-cols-2">
                                 <div>
                                     <label htmlFor="entry-title" className={label}>What was it for?<span className="ml-1.5 font-normal">optional</span><FieldStatus field="title" /></label>
                                     <div className="relative mt-1">
@@ -606,7 +635,7 @@ export default function AddTransactionModal({ isOpen, onClose, transaction = nul
                                 </div>
                             </div>
 
-                            <div className="grid gap-4 sm:grid-cols-2">
+                            <div className="grid gap-4 @xl:grid-cols-2">
                                 <div>
                                     <label htmlFor="entry-date" className={label}>Date & time<FieldStatus field="date" /></label>
                                     <div className="relative mt-1">
@@ -676,15 +705,17 @@ export default function AddTransactionModal({ isOpen, onClose, transaction = nul
                     </div>
                 )}
 
-                <div className="sticky bottom-0 z-10 flex flex-col-reverse gap-2 border-t border-border bg-card px-5 py-4 sm:flex-row sm:items-center sm:justify-end sm:px-7">
-                    <button type="button" onClick={onClose} className="h-11 rounded-full border border-border px-5 text-sm font-bold hover:bg-track">Cancel</button>
+                </div>
+
+                <div className={sheet ? "shrink-0 px-4 pb-[max(1rem,var(--safe-bottom,0px))] pt-2" : "sticky bottom-0 z-10 flex flex-col-reverse gap-2 border-t border-border bg-card px-5 py-4 sm:flex-row sm:items-center sm:justify-end sm:px-7"}>
+                    {!sheet && <button type="button" onClick={onClose} className="h-11 rounded-full border border-border px-5 text-sm font-bold hover:bg-track">Cancel</button>}
                     <button
                         type="button"
                         onClick={handleSave}
                         disabled={saving || mode === "quick" || !accountID || pendingReviewFields.length > 0}
-                        className={cn("group inline-flex h-11 items-center justify-center gap-2 rounded-full px-6 text-sm font-bold transition disabled:opacity-50", success ? "bg-positive text-background" : "bg-accent text-on-accent hover:brightness-105")}
+                        className={cn("group inline-flex items-center justify-center gap-2 rounded-full px-6 font-bold transition disabled:opacity-50", sheet ? "min-h-12 w-full text-[15px] font-extrabold shadow-button" : "h-11 text-sm", success ? "bg-positive text-background" : "bg-accent text-on-accent hover:brightness-105")}
                     >
-                        {saving ? <Loader2 className="h-5 w-5 animate-spin" /> : success ? <><Check className="h-5 w-5" /> {isEditing ? "Updated" : "Saved"}</> : <>{isEditing ? "Save changes" : "Save transaction"}<ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-0.5" /></>}
+                        {saving ? <Loader2 className="h-5 w-5 animate-spin" /> : success ? <><Check className="h-5 w-5" /> {isEditing ? "Updated" : "Saved"}</> : <>{saveLabel}{!sheet && <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-0.5" />}</>}
                     </button>
                 </div>
             </div>

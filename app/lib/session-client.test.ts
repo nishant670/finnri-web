@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { clearSignedInUser, LEGACY_TOKEN_STORAGE_KEY, migrateLegacySession, readStoredUser, storeSignedInUser, USER_STORAGE_KEY } from "./session-client";
+import { clearSignedInUser, LEGACY_TOKEN_STORAGE_KEY, migrateLegacySession, readStoredUser, restoreSignedInUser, storeSignedInUser, USER_STORAGE_KEY } from "./session-client";
 
 function memoryStorage(initial: Record<string, string> = {}) {
     const values = new Map(Object.entries(initial));
@@ -63,4 +63,27 @@ test("no browser code reads or writes the session token in localStorage", async 
         assert.doesNotMatch(source, /localStorage\.(getItem|setItem)\(\s*["']finnri_token["']/, file);
         assert.doesNotMatch(source, /Authorization\s*=\s*`Bearer/, file);
     }
+});
+
+test("the page's own profile is used without asking the server", async () => {
+    const storage = memoryStorage({ [USER_STORAGE_KEY]: JSON.stringify({ id: 7, username: "Nishant" }) });
+    let asked = 0;
+    const user = await restoreSignedInUser(storage, async () => { asked += 1; return { user: { id: 9 } }; });
+    assert.deepEqual(user, { id: 7, username: "Nishant" });
+    assert.equal(asked, 0);
+});
+
+test("a browser with a session and no saved profile takes the server's copy and keeps it", async () => {
+    const storage = memoryStorage();
+    const user = await restoreSignedInUser(storage, async () => ({ user: { id: 7, username: "Nishant", is_guest: true } }));
+    assert.deepEqual(user, { id: 7, username: "Nishant", is_guest: true });
+    assert.deepEqual(readStoredUser(storage), { id: 7, username: "Nishant", is_guest: true });
+});
+
+test("no session, or a server that can't be reached, is simply not signed in", async () => {
+    assert.equal(await restoreSignedInUser(memoryStorage(), async () => ({ user: null })), null);
+    assert.equal(await restoreSignedInUser(memoryStorage(), async () => null), null);
+    const storage = memoryStorage();
+    assert.equal(await restoreSignedInUser(storage, async () => { throw new Error("offline"); }), null);
+    assert.equal(storage.values.size, 0);
 });

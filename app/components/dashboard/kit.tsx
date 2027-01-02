@@ -132,7 +132,7 @@ export function RankedBars({ rows, goodWhen = "down", label }: { rows: RankedRow
 /** A small set of mutually exclusive choices, drawn as one pill. */
 export function Segmented<T extends string>({ options, value, onChange, label, className }: { options: ReadonlyArray<{ value: T; label: string }>; value: T; onChange: (value: T) => void; label: string; className?: string }) {
     return (
-        <div role="group" aria-label={label} className={cn("inline-flex h-10 rounded-full bg-track p-1", className)}>
+        <div role="group" aria-label={label} className={cn("inline-flex h-[52px] rounded-full bg-track p-1 lg:h-10", className)}>
             {options.map((option) => (
                 <button
                     key={option.value}
@@ -146,9 +146,9 @@ export function Segmented<T extends string>({ options, value, onChange, label, c
     );
 }
 
-export const buttonSecondary = "inline-flex h-10 shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-full border border-border bg-card px-4 text-sm font-bold transition hover:bg-track disabled:opacity-40";
-export const buttonPrimary = "inline-flex h-10 shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-full bg-accent px-4 text-sm font-bold text-on-accent transition hover:brightness-105 disabled:opacity-40";
-export const iconButton = "grid h-10 w-10 shrink-0 place-items-center rounded-full border border-border bg-card transition hover:bg-track disabled:opacity-40";
+export const buttonSecondary = "inline-flex h-11 lg:h-10 shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-full border border-border bg-card px-4 text-sm font-bold transition hover:bg-track disabled:opacity-40";
+export const buttonPrimary = "inline-flex h-11 lg:h-10 shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-full bg-accent px-4 text-sm font-bold text-on-accent transition hover:brightness-105 disabled:opacity-40";
+export const iconButton = "grid h-11 w-11 lg:h-10 lg:w-10 shrink-0 place-items-center rounded-full border border-border bg-card transition hover:bg-track disabled:opacity-40";
 
 export function EmptyPanel({ title, body, action }: { title: string; body?: string; action?: ReactNode }) {
     return (

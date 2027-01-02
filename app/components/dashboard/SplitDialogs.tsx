@@ -204,7 +204,7 @@ export function SettlementDialog({ friends, suggestedFriend, suggestedBalance, g
                 </label>
 
                 {error && <p role="alert" className="rounded-2xl bg-negative/10 p-3 text-sm font-semibold text-negative">{error}</p>}
-                <p className="px-1 text-[13px] leading-5 text-muted">{upiURL ? "Pay opens your UPI app. Come back and tap Save once it has gone through. Finnri doesn’t move money." : "Only when money has actually changed hands. Finnri doesn’t move money."}{group ? ` Recorded in ${group.name}.` : ""}</p>
+                <p className="px-1 text-[13px] leading-5 text-muted">{upiURL ? <><span className="lg:hidden">Pay opens your UPI app. Come back and tap Save once it has gone through. Finnri doesn’t move money.</span><span className="max-lg:hidden">Only when money has actually changed hands. Finnri doesn’t move money.</span></> : "Only when money has actually changed hands. Finnri doesn’t move money."}{group ? ` Recorded in ${group.name}.` : ""}</p>
             </div>
         </Sheet>
     );

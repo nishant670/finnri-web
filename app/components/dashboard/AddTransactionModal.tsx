@@ -539,7 +539,7 @@ export default function AddTransactionModal({ isOpen, onClose, transaction = nul
                     </div>
                 )}
 
-                <div className={sheet ? "min-h-0 flex-1 overflow-y-auto overscroll-contain" : "flex flex-1 flex-col"}>
+                <div className={sheet ? "@container min-h-0 flex-1 overflow-y-auto overscroll-contain" : "@container flex flex-1 flex-col"}>
                 {!isEditing && (
                     <div className="px-5 pt-5 sm:px-7">
                         <div role="tablist" aria-label="How to add it" className="grid grid-cols-2 gap-1 rounded-full bg-track p-1">
@@ -590,7 +590,7 @@ export default function AddTransactionModal({ isOpen, onClose, transaction = nul
 
                             {/* The number comes first and widest. It is the one thing every
                                 entry needs, and the type beside it is a single tap. */}
-                            <div className="grid gap-4 sm:grid-cols-[1fr_auto] sm:items-end">
+                            <div className="grid gap-4 @xl:grid-cols-[1fr_auto] @xl:items-end">
                                 <div>
                                     <label htmlFor="entry-amount" className={label}>Amount<FieldStatus field="amount" /></label>
                                     <div className="relative mt-1">
@@ -617,7 +617,7 @@ export default function AddTransactionModal({ isOpen, onClose, transaction = nul
                                 </div>
                             </div>
 
-                            <div className="grid gap-4 sm:grid-cols-2">
+                            <div className="grid gap-4 @xl:grid-cols-2">
                                 <div>
                                     <label htmlFor="entry-title" className={label}>What was it for?<span className="ml-1.5 font-normal">optional</span><FieldStatus field="title" /></label>
                                     <div className="relative mt-1">
@@ -635,7 +635,7 @@ export default function AddTransactionModal({ isOpen, onClose, transaction = nul
                                 </div>
                             </div>
 
-                            <div className="grid gap-4 sm:grid-cols-2">
+                            <div className="grid gap-4 @xl:grid-cols-2">
                                 <div>
                                     <label htmlFor="entry-date" className={label}>Date & time<FieldStatus field="date" /></label>
                                     <div className="relative mt-1">

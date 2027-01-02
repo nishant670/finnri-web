@@ -87,7 +87,7 @@ export default function Dialog({ open, onClose, labelledBy, children, className,
                 className={cn(
                     "relative w-full text-foreground outline-none",
                     sheet
-                        ? cn(animated && "sheet-enter", "flex max-h-[94dvh] flex-col overflow-hidden rounded-t-[28px] bg-background shadow-lift-lg lg:h-full lg:max-h-none lg:w-[440px] lg:rounded-none lg:rounded-l-[28px]")
+                        ? cn(animated && "sheet-enter", "flex max-h-[94dvh] flex-col overflow-hidden rounded-t-[28px] bg-background shadow-lift-lg lg:h-full lg:max-h-none lg:w-(--sheet-panel) lg:rounded-none lg:rounded-l-[28px]")
                         : cn(animated && "dialog-enter", "max-h-[92dvh] overflow-y-auto rounded-t-3xl border border-border bg-card shadow-2xl sm:max-h-[calc(100dvh-3rem)] sm:rounded-3xl app:border-edge app:shadow-lift-lg"),
                     panelClassName,
                 )}

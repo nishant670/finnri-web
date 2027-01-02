@@ -26,10 +26,17 @@ function DateTile({ date }: { date: string }) {
     );
 }
 
-/** "you owe ₹1,050", "you’re owed ₹750" or "settled": where a stretch of the list leaves you. */
-function standingWords(amount: number) {
-    if (cents(amount) === 0) return "settled";
-    return amount < 0 ? `you owe ${formatMoney(-amount)}` : `you’re owed ${formatMoney(amount)}`;
+/**
+ * Beside a month's name: what that month's expenses left you owing or owed,
+ * "you owe ₹1,050" or "you’re owed ₹750". Payments are left out of the sum (a
+ * month holding only "You paid Nishant ₹1,050" used to read "you’re owed
+ * ₹1,050"), and a month with no expenses says nothing.
+ */
+function MonthStanding({ entries }: { entries: GroupEntry[] }) {
+    const bills = entries.filter((entry) => entry.kind === "bill");
+    if (!bills.length) return null;
+    const amount = bills.reduce((total, entry) => total + cents(entry.effect), 0) / 100;
+    return <p>{cents(amount) === 0 ? "even" : amount < 0 ? `you owe ${formatMoney(-amount)}` : `you’re owed ${formatMoney(amount)}`}</p>;
 }
 
 /** Who is in the group. Adding and removing people is done in the app. */
@@ -136,7 +143,7 @@ export default function GroupScreen({ group, bills, settlements, friends, onBack
                     <section key={month.month} aria-label={month.label} className="mt-3">
                         <div className="flex items-baseline justify-between px-1 pb-1.5 text-[13px] font-bold text-muted">
                             <h4>{month.label}</h4>
-                            <p>{standingWords(month.entries.reduce((total, entry) => total + cents(entry.effect), 0) / 100)}</p>
+                            <MonthStanding entries={month.entries} />
                         </div>
                         <ul className="divide-y divide-border overflow-hidden rounded-[24px] border border-edge bg-card shadow-lift">
                             {month.entries.map((entry) => <li key={entry.key}><EntryRow entry={entry} friendName={nameOf(entry.friendID)} onOpenBill={onOpenBill} /></li>)}

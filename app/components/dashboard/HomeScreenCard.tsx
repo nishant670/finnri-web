@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import { X } from "lucide-react";
 import Sheet, { sheetPrimary, sheetQuiet } from "@/app/components/ui/Sheet";
 import { BRAND_CHARCOAL, BRAND_CORAL, MARK_PATH, TILE_MARK_TRANSFORM } from "@/app/lib/brand";
@@ -36,14 +36,30 @@ export default function HomeScreenCard({ aboveTabBar }: { aboveTabBar: boolean }
         return () => window.removeEventListener(SETTLE_SAVED_EVENT, check);
     }, [check]);
 
+    // The card and a message ("₹450 payment recorded…") both sit at the foot of
+    // the screen, and the message used to land on top of the card's button.
+    // The card says how far up its top edge is; `globals.css` lifts messages past it.
+    const cardRef = useRef<HTMLElement>(null);
+    useEffect(() => {
+        const card = cardRef.current;
+        const root = card?.closest<HTMLElement>(".app-look");
+        if (!card || !root) return;
+        const measure = () => root.style.setProperty("--home-card-top", `${Math.max(0, window.innerHeight - card.getBoundingClientRect().top)}px`);
+        measure();
+        const observer = new ResizeObserver(measure);
+        observer.observe(card);
+        window.addEventListener("resize", measure);
+        return () => { observer.disconnect(); window.removeEventListener("resize", measure); root.style.removeProperty("--home-card-top"); };
+    }, [offered, aboveTabBar]);
+
     const done = () => { rememberHomeScreenDone(localStorage); setStepsOpen(false); setOffered(false); };
     const later = () => { rememberHomeScreenLater(sessionStorage); setStepsOpen(false); setOffered(false); };
 
     if (!offered) return null;
     return (
         <>
-            <aside aria-label="Put Finnri on your Home Screen" className={cn("fixed inset-x-4 z-[35] mx-auto max-w-md lg:hidden", aboveTabBar ? "bottom-[calc(var(--tabbar-space)+8px)]" : "bottom-[calc(12px+var(--safe-bottom))]")}>
-                <div className="flex items-center gap-3 rounded-[24px] border border-edge bg-card py-2.5 pl-3 pr-1 shadow-lift-lg">
+            <aside ref={cardRef} data-home-card aria-label="Put Finnri on your Home Screen" className={cn("fixed inset-x-4 z-[35] mx-auto max-w-md lg:hidden", aboveTabBar ? "bottom-[calc(var(--tabbar-space)+8px)]" : "bottom-[calc(12px+var(--safe-bottom))]")}>
+                <div className="flex items-center gap-2.5 rounded-[24px] border border-edge bg-card py-2.5 pl-3 pr-1 shadow-lift-lg">
                     <svg aria-hidden="true" viewBox="0 0 100 100" className="h-10 w-10 shrink-0">
                         <rect width="100" height="100" rx="24" fill={BRAND_CHARCOAL} />
                         <path d={MARK_PATH} fill={BRAND_CORAL} transform={TILE_MARK_TRANSFORM} />
@@ -52,8 +68,8 @@ export default function HomeScreenCard({ aboveTabBar }: { aboveTabBar: boolean }
                         <p className="text-sm font-extrabold leading-[1.3]">Put Finnri on your Home Screen</p>
                         <p className="mt-0.5 text-xs text-muted">Full screen, like an app</p>
                     </div>
-                    <button type="button" onClick={() => setStepsOpen(true)} className="min-h-11 shrink-0 rounded-full bg-accent px-4 text-sm font-extrabold text-on-accent shadow-button">Show me</button>
-                    <button type="button" onClick={done} aria-label="Close" className="grid h-11 w-11 shrink-0 place-items-center rounded-full"><X className="h-[18px] w-[18px]" strokeWidth={2.2} /></button>
+                    <button type="button" onClick={() => setStepsOpen(true)} className="min-h-11 shrink-0 rounded-full bg-accent px-3.5 text-sm font-extrabold text-on-accent shadow-button">Show me</button>
+                    <button type="button" onClick={done} aria-label="Close" className="-ml-3 grid h-11 w-11 shrink-0 place-items-center rounded-full"><X className="h-[18px] w-[18px]" strokeWidth={2.2} /></button>
                 </div>
             </aside>
             {stepsOpen && (

@@ -483,6 +483,8 @@ html.dark:has(.app-look) body { background: #1A1513; }
   --safe-right: env(safe-area-inset-right, 0px);
   /* The phone's bottom bar: its own height plus the gap under it. */
   --tabbar-space: calc(64px + 12px + var(--safe-bottom));
+  /* How wide the one shared pop-up is as a desktop panel. */
+  --sheet-panel: 440px;
 }
 
 /* Messages at the foot of the screen sit above the phone's bottom bar when it shows. */
@@ -492,4 +494,12 @@ html.dark:has(.app-look) body { background: #1A1513; }
   /* A sheet keeps its Save button at the foot of the screen, and a message
      must never sit on top of it: while one is open, messages show at the top. */
   .app-look:has([data-sheet]) .toast-stack { top: calc(12px + var(--safe-top)); bottom: auto; }
+  /* The Home Screen card sits at the foot of the screen too, and says how high
+     its top edge is (HomeScreenCard.tsx): a message shows above it, not on it. */
+  .app-look:has([data-home-card]):not(:has([data-sheet])) .toast-stack { bottom: calc(var(--home-card-top, 0px) + 8px); }
+}
+/* On a desktop the sheet is a panel down the right-hand side (`--sheet-panel`
+   wide, set in Dialog.tsx), so messages step to its left. */
+@media (min-width: 1024px) {
+  .app-look:has([data-sheet]) .toast-stack { right: calc(var(--sheet-panel) + 16px); }
 }

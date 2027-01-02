@@ -1,4 +1,4 @@
-import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
+import { expect, test, type APIRequestContext, type Locator, type Page } from "@playwright/test";
 
 // The friend's path (web refresh, step 1), at iPhone size: someone with no
 // account opens a split invite in Safari, joins as a guest under a name, sees
@@ -37,6 +37,11 @@ async function joinAsGuest(page: Page) {
 }
 
 const group = (page: Page) => page.getByRole("region", { name: "Goa trip" });
+
+/** Waits for a sheet or a message to finish sliding in, so where things are can be measured. */
+const settled = (sheet: Locator) => sheet.evaluate((element) => Promise.all(element.getAnimations({ subtree: true }).map((animation) => animation.finished)).then(() => undefined));
+/** The message at the edge of the screen that carries this text. */
+const message = (page: Page, text: string) => page.getByRole("status").filter({ hasText: text });
 
 test("the invite opens in the app's look and says who invited you", async ({ page }) => {
     await page.goto(INVITE);
@@ -101,10 +106,15 @@ test("an expense added from the group is split with everyone in it", async ({ pa
     // The shared entry form, as a sheet over the group, with the group chosen.
     const sheet = page.getByRole("dialog", { name: "New split expense" });
     await expect(sheet).toBeVisible();
-    // The "You joined" message is still up, and it must not sit on the sheet's Save button.
-    const message = await page.getByText("You joined Goa trip").boundingBox();
+    // The "You joined" message is still up, and it must not sit on the sheet's
+    // Save button: with a sheet open it shows at the top, and Save can be tapped.
+    await settled(sheet);
+    const joined = await message(page, "You joined Goa trip").boundingBox();
     const save = await sheet.getByRole("button", { name: "Save expense" }).boundingBox();
-    expect(message!.y + message!.height).toBeLessThan(save!.y);
+    expect(joined!.y + joined!.height).toBeLessThan(save!.y);
+    await sheet.getByRole("button", { name: "Save expense" }).click({ trial: true, timeout: 1000 });
+    // One field to a row: nothing is squeezed or cut off.
+    expect((await sheet.getByLabel("What was it for?").boundingBox())!.width).toBeGreaterThan(300);
     await expect(page).toHaveURL(/\/dashboard\/splits/);
     await sheet.getByLabel("Amount").fill("2400");
     await sheet.getByLabel("What was it for?").fill("Breakfast at Infantaria");
@@ -158,6 +168,9 @@ test("a payment is recorded from the group and waits for the other person's yes"
     await expect(group(page).getByText("Settlement · Cash")).toBeVisible();
     await expect(group(page).getByText("Awaiting confirmation")).toBeVisible();
     await expect(group(page).getByText("You owe Nishant ₹600")).toBeVisible();
+    // A month's figure is its expenses only: a payment you made is not money you are owed.
+    await expect(group(page).getByText("you owe ₹1,050")).toBeVisible();
+    await expect(group(page).getByText(/you’re owed/)).toHaveCount(0);
 });
 
 test("Pay by UPI shows only where you have saved that friend's UPI ID", async ({ page, request }) => {
@@ -186,6 +199,13 @@ test("after the first settle-up, Safari on an iPhone is offered the Home Screen"
     await page.getByRole("dialog", { name: "You paid Nishant" }).getByRole("button", { name: "Save" }).click();
     await expect(card).toBeVisible();
     await expect(card).toContainText("Full screen, like an app");
+    // The "payment recorded" message is still up: it shows above the card, and the card can be tapped.
+    await settled(message(page, "payment recorded with Nishant"));
+    const recorded = await message(page, "payment recorded with Nishant").boundingBox();
+    expect(recorded!.y + recorded!.height).toBeLessThanOrEqual((await card.boundingBox())!.y);
+    await card.getByRole("button", { name: "Show me" }).click({ trial: true, timeout: 1000 });
+    // Its second line fits on one line of a 390 px phone.
+    expect((await card.getByText("Full screen, like an app").boundingBox())!.height).toBeLessThan(24);
 
     await card.getByRole("button", { name: "Show me" }).click();
     const steps = page.getByRole("dialog", { name: "Put Finnri on your Home Screen" });
@@ -246,9 +266,17 @@ test.describe("at desktop width", () => {
     test("settle-up is a panel down the right-hand side", async ({ page }) => {
         await joinAsGuest(page);
         await group(page).getByRole("button", { name: "Settle up" }).click();
-        const box = await page.getByRole("dialog", { name: "You paid Nishant" }).boundingBox();
+        const panel = page.getByRole("dialog", { name: "You paid Nishant" });
+        await settled(panel);
+        const box = await panel.boundingBox();
         expect(box!.x + box!.width).toBeGreaterThan(1270);
         expect(box!.height).toBeGreaterThan(780);
         expect(box!.width).toBeLessThan(520);
+        // The "You joined" message steps aside: it is left of the panel, and Save can be clicked.
+        const joined = await message(page, "You joined Goa trip").boundingBox();
+        expect(joined!.x + joined!.width).toBeLessThanOrEqual(box!.x);
+        await panel.getByRole("button", { name: "Save" }).click({ trial: true, timeout: 1000 });
+        // There is no Pay button on a desktop, so nothing tells you to use one.
+        await expect(panel.getByText(/Pay opens your UPI app/)).toBeHidden();
     });
 });
